@@ -21,26 +21,27 @@ export const TRACK_OF_THE_DAY: TrackDef = {
 export const TRACK_FACTS = { closesIn: "06:12:40", turns: 11, climb: "180 m" };
 
 export const CARS: CarSpec[] = [
-  { id: "mira", name: "Mira GT", engine: 13, vmax: 62, grip: 7, driftGrip: 1.4, turn: 1.9 },
-  { id: "sora", name: "Sora R", engine: 15, vmax: 58, grip: 9, driftGrip: 2.2, turn: 1.7 },
-  { id: "ondo", name: "Ondo 4", engine: 11, vmax: 66, grip: 6, driftGrip: 1.1, turn: 2.0 },
+  { id: "mira", name: "Mira GT", mass: 1250, power: 250000, grip: 1.12, rearGrip: 1.1, frontWeight: 0.52, steer: 0.56, handbrake: 0.45, drag: 0.9 },
+  { id: "sora", name: "Sora R", mass: 1160, power: 215000, grip: 1.2, rearGrip: 1.14, frontWeight: 0.55, steer: 0.52, handbrake: 0.5, drag: 0.92 },
+  { id: "ondo", name: "Ondo 4", mass: 1340, power: 295000, grip: 1.06, rearGrip: 1.06, frontWeight: 0.5, steer: 0.6, handbrake: 0.4, drag: 0.86 },
 ];
 
 /** Bar lengths on the car card, derived from the spec so they cannot drift. */
 export function carBars(c: CarSpec) {
+  const topSpeed = Math.cbrt(c.power / c.drag);
   return [
-    { label: "Aceleração", value: c.engine / 16 },
-    { label: "Vel. final", value: c.vmax / 72 },
-    { label: "Aderência", value: c.grip / 10 },
-    { label: "Drift", value: 1 - c.driftGrip / 2.6 },
+    { label: "Potência", value: c.power / 320000 },
+    { label: "Vel. final", value: topSpeed / 75 },
+    { label: "Aderência", value: c.grip / 1.3 },
+    { label: "Drift", value: Math.min(1, Math.max(0.05, (1.2 - c.rearGrip) * 3 + (0.6 - c.handbrake) * 1.5)) },
   ];
 }
 
 /** Mock rivals: each is a bot lap at a given pace, driven at startup. */
 export const RIVALS = [
-  { name: "mira.vx", note: "nº 1 do dia", pace: 1.06 },
-  { name: "seu amigo davi", note: "amigo", pace: 0.97 },
-  { name: "fantasma logo à frente", note: "perto do seu tempo", pace: 0.92 },
+  { name: "mira.vx", note: "nº 1 do dia", pace: 1.0 },
+  { name: "seu amigo davi", note: "amigo", pace: 0.93 },
+  { name: "fantasma logo à frente", note: "perto do seu tempo", pace: 0.87 },
 ];
 
 export const PLAYER = { name: "você", streakDays: 12, league: "Liga de inverno", leagueDaysLeft: 23 };

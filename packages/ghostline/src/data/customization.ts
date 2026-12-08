@@ -230,18 +230,20 @@ export function nicheBuild(n: Niche): Build {
 }
 
 /**
- * Applies the tuning sliders to a car. Balance trades grip for top speed;
- * slide trades stability for drift. Bounds are small on purpose: a setup
- * suits a driver, it never makes a car outright faster.
+ * Applies the tuning sliders to a car. Balance trades top speed for grip
+ * (more wing: more grip, more drag); slide trades rear stability for
+ * rotation. Bounds are small on purpose: a setup suits a driver, it never
+ * makes a car outright faster.
  */
 export function tunedSpec(spec: CarSpec, t: Build["tuning"]): CarSpec {
   const b = Math.max(-1, Math.min(1, t.balance));
   const s = Math.max(-1, Math.min(1, t.slide));
   return {
     ...spec,
-    grip: spec.grip * (1 + 0.15 * b) * (1 - 0.05 * s),
-    vmax: spec.vmax * (1 - 0.06 * b),
-    driftGrip: spec.driftGrip * (1 - 0.35 * s),
-    turn: spec.turn * (1 + 0.06 * s),
+    grip: spec.grip * (1 + 0.05 * b),
+    drag: spec.drag * (1 + 0.3 * b),
+    rearGrip: spec.rearGrip * (1 - 0.05 * s),
+    handbrake: spec.handbrake * (1 - 0.25 * s),
+    steer: spec.steer * (1 + 0.06 * s),
   };
 }

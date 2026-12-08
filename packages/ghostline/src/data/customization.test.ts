@@ -14,7 +14,7 @@ describe("tuning", () => {
   it("trades grip for top speed", () => {
     const grippy = tunedSpec(CARS[0], { balance: 1, slide: 0 });
     expect(grippy.grip).toBeGreaterThan(CARS[0].grip);
-    expect(grippy.vmax).toBeLessThan(CARS[0].vmax);
+    expect(grippy.drag).toBeGreaterThan(CARS[0].drag);
   });
 
   it("never moves a lap time by more than a few percent", () => {

@@ -180,3 +180,10 @@ button { font: inherit; color: inherit; }
   .garage { grid-template-columns: minmax(0, 1fr); }
   .garage-panel { border-left: 0; padding-left: 0; }
 }
+
+.race { cursor: grab; touch-action: none; }
+.race:active { cursor: grabbing; }
+.hud-rpm { width: 160px; height: 6px; margin: 0 0 8px auto; background: rgba(17, 17, 17, 0.15); }
+.hud-rpm > div { height: 6px; background: var(--ink); }
+.hud-rpm > div.redline { background: var(--accent); }
+.hud-flag.drift { background: var(--ink); color: var(--paper); }

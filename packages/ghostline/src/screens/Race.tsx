@@ -1,8 +1,11 @@
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
-import { useEffect, useMemo, useRef } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
 import { create } from "zustand";
-import { STEP, NO_INPUT, forwardSpeed, spawn, stepCar, type CarState } from "../game/car";
+import { STEP, NO_INPUT, spawn, stepCar, type CarState } from "../game/car";
+import { createCarAudio, type CarAudio } from "../game/audio";
+import { attachOrbit, createOrbit, settleOrbit, type Orbit } from "../game/orbit";
+import { SkidMarks, type SkidMarksHandle } from "../game/SkidMarks";
 import { attachKeyboard, readInput } from "../game/input";
 import { LapClock, formatDelta, formatLap, ghostPose, ghostTimeAt, type Ghost } from "../game/lap";
 import { CarModel } from "../game/CarModel";
@@ -26,7 +29,10 @@ interface Hud {
   sector: number;
   splits: number[];
   offRoad: boolean;
-  drifting: boolean;
+  /** Drift angle in degrees, signed. */
+  drift: number;
+  wheelspin: boolean;
+  rpm: number;
   car: { x: number; z: number };
   ghost: { x: number; z: number };
   ghostGap: number;
@@ -42,7 +48,9 @@ const INITIAL_HUD: Hud = {
   sector: 0,
   splits: [],
   offRoad: false,
-  drifting: false,
+  drift: 0,
+  wheelspin: false,
+  rpm: 0,
   car: { x: 0, z: 0 },
   ghost: { x: 0, z: 0 },
   ghostGap: 0,
@@ -50,11 +58,25 @@ const INITIAL_HUD: Hud = {
 
 const useHud = create<Hud>(() => INITIAL_HUD);
 
-function gearFor(kmh: number): number {
-  return Math.min(6, 1 + Math.floor(kmh / 45));
+const REAR_AXLE = -1.36;
+const FRONT_AXLE = 1.36;
+const HALF_TRACK = 0.82;
+
+/** World position of a wheel given in the car's frame (x forward, z right). */
+function wheelAt(c: CarState, lx: number, lz: number): [number, number] {
+  const cos = Math.cos(c.heading);
+  const sin = Math.sin(c.heading);
+  return [c.x + cos * lx - sin * lz, c.z + sin * lx + cos * lz];
 }
 
-function Sim({ ghost }: { ghost: Ghost }) {
+const WHEELS: [number, number][] = [
+  [REAR_AXLE, -HALF_TRACK],
+  [REAR_AXLE, HALF_TRACK],
+  [FRONT_AXLE, -HALF_TRACK],
+  [FRONT_AXLE, HALF_TRACK],
+];
+
+function Sim({ ghost, orbit, audio }: { ghost: Ghost; orbit: Orbit; audio: CarAudio | null }) {
   const { carId, builds, best, ghostChoice, finishRun } = useGame.getState();
   const build = builds[carId];
   const spec = drivenSpec(carId, build);
@@ -68,7 +90,10 @@ function Sim({ ghost }: { ghost: Ghost }) {
     wall: 0,
     frame: 0,
     reported: false,
+    wheels: WHEELS.map(() => [0, 0] as [number, number]),
+    camYaw: 0,
   });
+  const marks = useRef<SkidMarksHandle>(null);
   const { camera } = useThree();
   const camPos = useMemo(() => new THREE.Vector3(), []);
   const lookAt = useMemo(() => new THREE.Vector3(), []);
@@ -78,7 +103,22 @@ function Sim({ ghost }: { ghost: Ghost }) {
     const c = sim.current.car;
     camera.position.set(c.x - Math.cos(c.heading) * 11, 4.5, c.z - Math.sin(c.heading) * 11);
     camPos.copy(camera.position);
+    sim.current.camYaw = c.heading;
+    sim.current.wheels = WHEELS.map(([lx, lz]) => wheelAt(c, lx, lz));
   }, [camera, camPos]);
+
+  /** Lays rubber behind each wheel that is sliding this tick. */
+  const layRubber = (s: typeof sim.current) => {
+    const c = s.car;
+    WHEELS.forEach(([lx, lz], i) => {
+      const [x, z] = wheelAt(c, lx, lz);
+      const [px, pz] = s.wheels[i];
+      const front = lx > 0;
+      const strength = front ? (c.skid > 0.6 && !c.wheelspin ? c.skid : 0) : c.skid;
+      if (strength > 0.25 && !c.offRoad) marks.current?.add(px, pz, x, z, strength);
+      s.wheels[i] = [x, z];
+    });
+  };
 
   useFrame((_, rawDt) => {
     const s = sim.current;
@@ -93,10 +133,12 @@ function Sim({ ghost }: { ghost: Ghost }) {
         s.car = stepCar(s.car, input, spec, track);
         s.clock.tick(s.car);
         s.acc -= STEP;
+        layRubber(s);
       }
     } else if (s.clock.finished) {
       // Let the car roll to a stop after the line.
       s.car = stepCar(s.car, { ...NO_INPUT, brake: 0.4 }, spec, track);
+      layRubber(s);
     }
 
     const car = s.car;
@@ -108,15 +150,23 @@ function Sim({ ghost }: { ghost: Ghost }) {
     ghostRef.current?.rotation.set(0, -gp.heading, 0);
     if (ghostRef.current) ghostRef.current.visible = s.wall >= COUNTDOWN;
 
-    // Chase camera, eased so it trails through corners.
-    const fx = Math.cos(car.heading);
-    const fz = Math.sin(car.heading);
-    const v = Math.max(0, forwardSpeed(car));
-    const back = 10 + v * 0.06;
-    camPos.set(car.x - fx * back, 3.6 + v * 0.02, car.z - fz * back);
-    camera.position.lerp(camPos, 1 - Math.exp(-5 * dt));
-    lookAt.set(car.x + fx * 6, 1.2, car.z + fz * 6);
+    // Chase camera: trails the car, leans towards where it is sliding, and
+    // the mouse can swing it anywhere around.
+    settleOrbit(orbit, dt);
+    const spd = Math.hypot(car.u, car.v);
+    const chaseYaw = car.heading + car.drift * 0.55;
+    let dy = chaseYaw - s.camYaw;
+    dy = Math.atan2(Math.sin(dy), Math.cos(dy));
+    s.camYaw += dy * (1 - Math.exp(-4 * dt));
+    const yaw = s.camYaw + orbit.yaw;
+    const dist = orbit.distance + spd * 0.05;
+    const flat = Math.cos(orbit.pitch) * dist;
+    camPos.set(car.x - Math.cos(yaw) * flat, 1.3 + Math.sin(orbit.pitch) * dist + spd * 0.015, car.z - Math.sin(yaw) * flat);
+    camera.position.lerp(camPos, 1 - Math.exp(-7 * dt));
+    lookAt.set(car.x + Math.cos(car.heading) * 2, 1.1, car.z + Math.sin(car.heading) * 2);
     camera.lookAt(lookAt);
+
+    audio?.update(s.wall < COUNTDOWN ? 900 + Math.max(0, readInput().throttle) * 3000 : car.rpm, car.throttle, car.skid);
 
     if (s.clock.finished && !s.reported && s.wall >= COUNTDOWN + s.clock.time + FINISH_HOLD) {
       s.reported = true;
@@ -124,7 +174,7 @@ function Sim({ ghost }: { ghost: Ghost }) {
     }
 
     if (s.frame++ % 4 === 0) {
-      const kmh = v * 3.6;
+      const kmh = spd * 3.6;
       const t = s.clock.time;
       const d = s.clock.distance;
       useHud.setState({
@@ -133,11 +183,13 @@ function Sim({ ghost }: { ghost: Ghost }) {
         time: t,
         delta: running || s.clock.finished ? t - ghostTimeAt(ghost, d) : null,
         speed: kmh,
-        gear: gearFor(kmh),
+        gear: car.gear,
         sector: s.clock.sectorTimes.length,
         splits: s.clock.sectorTimes,
         offRoad: car.offRoad,
-        drifting: car.slip > 4 && v > 8,
+        drift: (car.drift * 180) / Math.PI,
+        wheelspin: car.wheelspin,
+        rpm: car.rpm,
         car: { x: car.x, z: car.z },
         ghost: { x: gp.x, z: gp.z },
         ghostGap: gp.d - d,
@@ -147,6 +199,7 @@ function Sim({ ghost }: { ghost: Ghost }) {
 
   return (
     <>
+      <SkidMarks ref={marks} />
       <CarModel build={build} innerRef={carRef} />
       <CarModel build={ghostIsMine ? build : RIVAL_BUILD} ghost ghostColor={ghostIsMine ? build.trail : undefined} innerRef={ghostRef} />
     </>
@@ -198,19 +251,27 @@ function Hud({ ghost }: { ghost: Ghost }) {
       </div>
 
       <div className="hud-speed">
+        <div className="hud-rpm" aria-hidden="true">
+          <div style={{ width: `${Math.min(100, (h.rpm / 7400) * 100)}%` }} className={h.rpm > 6800 ? "redline" : ""} />
+        </div>
         <div className="hud-kmh">{Math.round(h.speed)}</div>
         <div className="hud-label">KM/H · {h.gear}ª</div>
       </div>
 
       <div className="hud-flags">
+        {Math.abs(h.drift) > 8 && (
+          <span className="hud-flag drift">
+            DRIFT {Math.round(Math.abs(h.drift))}° {h.drift < 0 ? "◀" : "▶"}
+          </span>
+        )}
+        {h.wheelspin && <span className="hud-flag">PATINANDO</span>}
         {h.offRoad && <span className="hud-flag">FORA DA PISTA</span>}
-        {h.drifting && <span className="hud-flag">DRIFT</span>}
       </div>
 
       {h.phase === "countdown" && <div className="hud-count">{Math.ceil(h.countdown) || "JÁ"}</div>}
       {h.phase === "finished" && <div className="hud-count small">{formatLap(h.time)}</div>}
 
-      <div className="hud-keys">W A S D ou setas · espaço = freio de mão · R = recomeçar · Esc = sair</div>
+      <div className="hud-keys">W A S D ou setas · espaço = freio de mão · arraste o mouse = câmera · M = som · R = recomeçar · Esc = sair</div>
     </div>
   );
 }
@@ -219,20 +280,34 @@ export function Race() {
   const runId = useGame((s) => s.runId);
   const ghost = useGame((s) => selectedGhost(s));
   const { startRun, go } = useGame.getState();
+  const stage = useRef<HTMLDivElement>(null);
+  const orbit = useMemo(createOrbit, []);
+  const [audio, setAudio] = useState<CarAudio | null>(null);
+  const muted = useRef(false);
 
   useEffect(() => attachKeyboard(), []);
+  useEffect(() => (stage.current ? attachOrbit(stage.current, orbit) : undefined), [orbit]);
+  useEffect(() => {
+    const a = createCarAudio();
+    setAudio(a);
+    return () => a?.stop();
+  }, []);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.code === "KeyR") startRun();
       if (e.code === "Escape") go("prerace");
+      if (e.code === "KeyM") {
+        muted.current = !muted.current;
+        audio?.setMuted(muted.current);
+      }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [startRun, go]);
+  }, [startRun, go, audio]);
 
   return (
-    <div className="race">
+    <div className="race" ref={stage}>
       <Canvas key={runId} camera={{ fov: 62, near: 0.5, far: 2500 }} dpr={[1, 2]}>
         <color attach="background" args={[PAPER]} />
         <fog attach="fog" args={[PAPER, 120, 900]} />
@@ -242,7 +317,7 @@ export function Race() {
         <Ground />
         <TrackMesh track={track} />
         <Scenery track={track} />
-        <Sim ghost={ghost} />
+        <Sim ghost={ghost} orbit={orbit} audio={audio} />
       </Canvas>
       <Hud ghost={ghost} />
     </div>
