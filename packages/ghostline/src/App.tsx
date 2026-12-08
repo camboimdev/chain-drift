@@ -1,3 +1,4 @@
+import { Garage } from "./screens/Garage";
 import { Home } from "./screens/Home";
 import { Prerace } from "./screens/Prerace";
 import { Race } from "./screens/Race";
@@ -9,6 +10,8 @@ export default function App() {
   switch (screen) {
     case "home":
       return <Home />;
+    case "garage":
+      return <Garage />;
     case "prerace":
       return <Prerace />;
     case "race":

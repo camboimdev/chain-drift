@@ -30,6 +30,7 @@ export const CARS: CarSpec[] = [
 export function carBars(c: CarSpec) {
   return [
     { label: "Aceleração", value: c.engine / 16 },
+    { label: "Vel. final", value: c.vmax / 72 },
     { label: "Aderência", value: c.grip / 10 },
     { label: "Drift", value: 1 - c.driftGrip / 2.6 },
   ];

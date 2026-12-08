@@ -131,3 +131,52 @@ button { font: inherit; color: inherit; }
   .nav { display: none; }
   .header-right { display: none; }
 }
+
+/* Garage */
+.garage { flex: 1; display: grid; grid-template-columns: minmax(0, 1fr) 400px; gap: 32px; padding: 20px 0 28px; min-height: 0; }
+.garage-main { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+.g-cars { display: flex; gap: 0; border-bottom: 1px solid var(--rule); }
+.g-cars button, .g-tabs button { background: none; border: 0; border-bottom: 2px solid transparent; padding: 10px 14px 9px 0; margin-right: 14px; cursor: pointer; font-size: 14px; color: var(--muted); }
+.g-cars button[aria-selected="true"], .g-tabs button[aria-selected="true"] { color: var(--ink); border-bottom-color: var(--ink); font-weight: 600; }
+.garage-view { position: relative; flex: 1; min-height: 420px; background: var(--paper-2); cursor: grab; touch-action: none; }
+.garage-view:active { cursor: grabbing; }
+.garage-views { position: absolute; right: 12px; top: 12px; display: flex; gap: 6px; }
+.garage-views button { border: 0; background: var(--paper); padding: 7px 11px; font-size: 12px; cursor: pointer; }
+.garage-views button:hover { background: #fff; }
+.garage-hint { position: absolute; left: 14px; bottom: 12px; font-size: 11px; color: var(--muted); pointer-events: none; }
+.garage-name { font-size: 32px; line-height: 1.1; }
+.garage-name em { font-style: italic; }
+.garage-actions { margin-left: auto; gap: 10px; }
+.garage-actions .btn.primary { height: 48px; padding: 0 22px; font-size: 14px; }
+.garage-panel { display: flex; flex-direction: column; min-height: 0; border-left: 1px solid var(--ink); padding-left: 24px; }
+.g-tabs { display: flex; flex-wrap: wrap; border-bottom: 1px solid var(--rule); }
+.g-tabs button { font-size: 13px; padding: 10px 0 8px; }
+.g-body { padding: 18px 0; display: flex; flex-direction: column; gap: 18px; font-size: 13px; overflow-y: auto; }
+.g-section { display: flex; flex-direction: column; gap: 10px; }
+.g-choice { display: grid; gap: 6px; }
+.g-choice button, .g-niches button, .row .btn.ghost-btn[aria-pressed] { border: 1px solid var(--ink); background: transparent; padding: 9px 6px; font-size: 12px; cursor: pointer; }
+.g-choice button[aria-pressed="true"], .row .btn.ghost-btn[aria-pressed="true"] { background: var(--ink); color: var(--paper); }
+.g-choice button:hover:not([aria-pressed="true"]) { background: var(--paper-2); }
+.g-swatches { display: flex; flex-wrap: wrap; gap: 6px; }
+.g-swatches button { width: 30px; height: 30px; border: 1px solid var(--rule); cursor: pointer; padding: 0; }
+.g-swatches button[aria-pressed="true"] { outline: 2px solid var(--ink); outline-offset: 2px; }
+.g-custom { width: 30px; height: 30px; border: 1px dashed var(--muted); display: flex; align-items: center; justify-content: center; overflow: hidden; cursor: pointer; }
+.g-custom input { width: 44px; height: 44px; border: 0; padding: 0; cursor: pointer; opacity: 0.9; }
+.g-slider { display: flex; flex-direction: column; gap: 6px; }
+.g-slider input { accent-color: var(--ink); width: 100%; }
+.g-toggles { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.g-toggle { display: flex; align-items: center; gap: 8px; cursor: pointer; }
+.g-toggle input { accent-color: var(--ink); width: 16px; height: 16px; }
+.g-field { display: flex; flex-direction: column; gap: 8px; }
+.g-field input { height: 40px; border: 1px solid var(--ink); background: transparent; padding: 0 12px; font-family: var(--mono); font-size: 15px; letter-spacing: 1px; }
+.g-niches { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.g-niches button { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; text-align: left; padding: 12px; }
+.g-niches button[aria-pressed="true"] { background: var(--ink); color: var(--paper); }
+.g-niches button[aria-pressed="true"] .muted { color: #c9c6be; }
+.g-niche-name { font-family: var(--serif); font-size: 20px; }
+.garage-panel .note { margin-top: 0; }
+
+@media (max-width: 900px) {
+  .garage { grid-template-columns: minmax(0, 1fr); }
+  .garage-panel { border-left: 0; padding-left: 0; }
+}

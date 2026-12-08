@@ -1,10 +1,11 @@
 import { create } from "zustand";
 import { CARS, RIVALS, TRACK_OF_THE_DAY, mockRank } from "../data/mock";
+import { defaultBuild, tunedSpec, type Build } from "../data/customization";
 import { botLap } from "../game/bot";
 import type { Ghost } from "../game/lap";
 import { buildTrack } from "../game/track";
 
-export type Screen = "home" | "prerace" | "race" | "result";
+export type Screen = "home" | "garage" | "prerace" | "race" | "result";
 
 export const track = buildTrack(TRACK_OF_THE_DAY);
 
@@ -13,6 +14,20 @@ export const rivalGhosts: Ghost[] = RIVALS.map((r) => botLap(r.name, track, CARS
 
 export const ATTEMPTS_PER_DAY = 3;
 const BEST_KEY = `ghostline.best.${TRACK_OF_THE_DAY.id}`;
+const BUILDS_KEY = "ghostline.builds";
+
+function loadBuilds(): Record<string, Build> {
+  const builds: Record<string, Build> = {};
+  let saved: Record<string, Build> = {};
+  try {
+    saved = JSON.parse(localStorage.getItem(BUILDS_KEY) ?? "{}");
+  } catch {
+    saved = {};
+  }
+  // Fill each car over the defaults so builds saved before a new option existed still load.
+  for (const c of CARS) builds[c.id] = { ...defaultBuild(), ...saved[c.id] };
+  return builds;
+}
 
 function loadBest(): Ghost | null {
   try {
@@ -40,10 +55,13 @@ interface GameState {
   attemptsLeft: number;
   best: Ghost | null;
   result: LapResult | null;
+  /** One build per car, kept between visits. */
+  builds: Record<string, Build>;
   /** Bumped to restart the race scene from scratch. */
   runId: number;
   go: (screen: Screen) => void;
   pickCar: (id: string) => void;
+  saveBuild: (carId: string, build: Build) => void;
   pickGhost: (choice: number | "best") => void;
   startRun: () => void;
   finishRun: (lap: Ghost) => void;
@@ -56,9 +74,15 @@ export const useGame = create<GameState>((set, get) => ({
   attemptsLeft: ATTEMPTS_PER_DAY,
   best: loadBest(),
   result: null,
+  builds: loadBuilds(),
   runId: 0,
   go: (screen) => set({ screen }),
   pickCar: (carId) => set({ carId }),
+  saveBuild: (carId, build) => {
+    const builds = { ...get().builds, [carId]: build };
+    localStorage.setItem(BUILDS_KEY, JSON.stringify(builds));
+    set({ builds });
+  },
   pickGhost: (ghostChoice) => set({ ghostChoice }),
   startRun: () => {
     const { attemptsLeft, runId } = get();
@@ -96,4 +120,9 @@ export function selectedGhost(s: Pick<GameState, "ghostChoice" | "best">): Ghost
 
 export function selectedCar(carId: string) {
   return CARS.find((c) => c.id === carId) ?? CARS[0];
+}
+
+/** The car as it will drive: its base spec with the player's setup applied. */
+export function drivenSpec(carId: string, build: Build) {
+  return tunedSpec(selectedCar(carId), build.tuning);
 }

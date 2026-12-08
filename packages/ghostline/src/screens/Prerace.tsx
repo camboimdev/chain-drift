@@ -1,11 +1,12 @@
 import { CARS, RIVALS, TRACK_OF_THE_DAY, carBars } from "../data/mock";
 import { formatLap } from "../game/lap";
-import { ATTEMPTS_PER_DAY, rivalGhosts, selectedCar, selectedGhost, useGame } from "../state/game";
+import { ATTEMPTS_PER_DAY, drivenSpec, rivalGhosts, selectedCar, selectedGhost, useGame } from "../state/game";
 import { Header } from "./Header";
 import { TrackLine } from "./TrackLine";
 
 export function Prerace() {
-  const { carId, ghostChoice, best, attemptsLeft, pickCar, pickGhost, startRun } = useGame();
+  const { carId, ghostChoice, best, attemptsLeft, builds, pickCar, pickGhost, startRun, go } = useGame();
+  const build = builds[carId];
   const car = selectedCar(carId);
   const ghost = selectedGhost({ ghostChoice, best });
   const attempt = Math.min(ATTEMPTS_PER_DAY, ATTEMPTS_PER_DAY - attemptsLeft + 1);
@@ -22,14 +23,14 @@ export function Prerace() {
           <div className="mono muted small">01 · SEU CARRO</div>
           <div className="car-card">
             <svg aria-hidden="true" viewBox="0 0 300 120">
-              <path d="M20 86 L60 84 L90 64 L170 58 L210 42 L250 46 L272 70 L282 86 Z" fill="none" stroke="#111" strokeWidth="3" />
-              <circle cx="78" cy="88" r="16" fill="#F3F1EC" stroke="#111" strokeWidth="3" />
-              <circle cx="240" cy="88" r="16" fill="#F3F1EC" stroke="#111" strokeWidth="3" />
+              <path d="M20 86 L60 84 L90 64 L170 58 L210 42 L250 46 L272 70 L282 86 Z" fill={build.paint} stroke="#111" strokeWidth="3" />
+              <circle cx="78" cy="88" r="16" fill={build.wheelColor} stroke="#111" strokeWidth="3" />
+              <circle cx="240" cy="88" r="16" fill={build.wheelColor} stroke="#111" strokeWidth="3" />
             </svg>
           </div>
           <div className="serif car-name">{car.name}</div>
           <div className="bars">
-            {carBars(car).map((b) => (
+            {carBars(drivenSpec(carId, build)).map((b) => (
               <div key={b.label} className="bar">
                 <span className="muted">{b.label}</span>
                 <div className="track">
@@ -42,8 +43,8 @@ export function Prerace() {
             <button className="btn ghost-btn grow" onClick={() => pickCar(CARS[(carIndex + 1) % CARS.length].id)}>
               Trocar carro
             </button>
-            <button className="btn ghost-btn grow" disabled title="Em breve">
-              Pintura
+            <button className="btn ghost-btn grow" onClick={() => go("garage")}>
+              Personalizar
             </button>
           </div>
         </section>

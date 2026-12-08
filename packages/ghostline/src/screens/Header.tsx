@@ -3,6 +3,7 @@ import { useGame } from "../state/game";
 
 export function Header({ back, right }: { back?: boolean; right?: ReactNode }) {
   const go = useGame((s) => s.go);
+  const screen = useGame((s) => s.screen);
   return (
     <header className="header">
       {back && (
@@ -15,9 +16,13 @@ export function Header({ back, right }: { back?: boolean; right?: ReactNode }) {
       </button>
       {!back && (
         <nav className="nav">
-          <span className="current">Hoje</span>
+          <button className={`link ${screen === "home" ? "current" : ""}`} onClick={() => go("home")}>
+            Hoje
+          </button>
           <span>Arquivo</span>
-          <span>Carros</span>
+          <button className={`link ${screen === "garage" ? "current" : ""}`} onClick={() => go("garage")}>
+            Garagem
+          </button>
           <span>Ligas</span>
         </nav>
       )}

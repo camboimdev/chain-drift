@@ -1,4 +1,6 @@
 import { useLayoutEffect, useMemo, useRef, type Ref } from "react";
+import { useThree } from "@react-three/fiber";
+import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
 import * as THREE from "three";
 import type { Track } from "./track";
 import { INK, PAPER, ACCENT } from "../theme";
@@ -94,12 +96,12 @@ function StartGantry({ track }: { track: Track }) {
   return (
     <group>
       {[-1, 1].map((s) => (
-        <mesh key={s} position={[p.x + nx * hw * s, 3, p.z + nz * hw * s]}>
-          <boxGeometry args={[0.6, 6, 0.6]} />
+        <mesh key={s} position={[p.x + nx * hw * s, 4.5, p.z + nz * hw * s]}>
+          <boxGeometry args={[0.6, 9, 0.6]} />
           <meshStandardMaterial color={INK} />
         </mesh>
       ))}
-      <mesh position={[p.x, 6.2, p.z]} rotation={[0, -heading, 0]}>
+      <mesh position={[p.x, 9.2, p.z]} rotation={[0, -heading, 0]}>
         <boxGeometry args={[0.8, 1.2, hw * 2 + 0.6]} />
         <meshStandardMaterial color={INK} />
       </mesh>
@@ -193,42 +195,18 @@ export function Scenery({ track }: { track: Track }) {
   );
 }
 
-/** The car body; built along +x, which is heading 0 in the physics. */
-export function CarModel({ ghost = false, innerRef }: { ghost?: boolean; innerRef?: Ref<THREE.Group> }) {
-  const body = ghost ? ACCENT : PAPER;
-  const dark = ghost ? ACCENT : INK;
-  const mat = ghost ? { transparent: true, opacity: 0.38, depthWrite: false } : {};
-  return (
-    <group ref={innerRef}>
-      <mesh position={[0, 0.75, 0]}>
-        <boxGeometry args={[4.3, 0.6, 1.9]} />
-        <meshStandardMaterial color={body} roughness={0.5} {...mat} />
-      </mesh>
-      <mesh position={[-0.3, 1.3, 0]}>
-        <boxGeometry args={[2, 0.55, 1.6]} />
-        <meshStandardMaterial color={dark} roughness={0.3} {...mat} />
-      </mesh>
-      <mesh position={[-2.05, 1.25, 0]}>
-        <boxGeometry args={[0.3, 0.12, 1.9]} />
-        <meshStandardMaterial color={dark} {...mat} />
-      </mesh>
-      {!ghost && (
-        <mesh position={[0, 1.06, 0]}>
-          <boxGeometry args={[4.32, 0.05, 0.35]} />
-          <meshStandardMaterial color={ACCENT} />
-        </mesh>
-      )}
-      {[
-        [1.35, 0.95],
-        [1.35, -0.95],
-        [-1.35, 0.95],
-        [-1.35, -0.95],
-      ].map(([x, z], i) => (
-        <mesh key={i} position={[x, 0.42, z]} rotation={[Math.PI / 2, 0, 0]}>
-          <cylinderGeometry args={[0.42, 0.42, 0.35, 14]} />
-          <meshStandardMaterial color={dark} {...mat} />
-        </mesh>
-      ))}
-    </group>
-  );
+/** Soft studio reflections so metallic and chrome paint read as such. */
+export function StudioEnvironment() {
+  const { gl, scene } = useThree();
+  useLayoutEffect(() => {
+    const pmrem = new THREE.PMREMGenerator(gl);
+    const env = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+    scene.environment = env;
+    return () => {
+      scene.environment = null;
+      env.dispose();
+      pmrem.dispose();
+    };
+  }, [gl, scene]);
+  return null;
 }

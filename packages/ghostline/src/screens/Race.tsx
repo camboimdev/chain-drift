@@ -5,12 +5,15 @@ import { create } from "zustand";
 import { STEP, NO_INPUT, forwardSpeed, spawn, stepCar, type CarState } from "../game/car";
 import { attachKeyboard, readInput } from "../game/input";
 import { LapClock, formatDelta, formatLap, ghostPose, ghostTimeAt, type Ghost } from "../game/lap";
-import { CarModel, Ground, Scenery, TrackMesh } from "../game/World";
-import { selectedCar, selectedGhost, track, useGame } from "../state/game";
+import { CarModel } from "../game/CarModel";
+import { Ground, Scenery, StudioEnvironment, TrackMesh } from "../game/World";
+import { defaultBuild } from "../data/customization";
+import { drivenSpec, selectedGhost, track, useGame } from "../state/game";
 import { PAPER } from "../theme";
 import { TrackLine } from "./TrackLine";
 
 const COUNTDOWN = 3;
+const RIVAL_BUILD = defaultBuild();
 const FINISH_HOLD = 1.4;
 
 interface Hud {
@@ -52,8 +55,10 @@ function gearFor(kmh: number): number {
 }
 
 function Sim({ ghost }: { ghost: Ghost }) {
-  const { carId, finishRun } = useGame.getState();
-  const spec = selectedCar(carId);
+  const { carId, builds, best, ghostChoice, finishRun } = useGame.getState();
+  const build = builds[carId];
+  const spec = drivenSpec(carId, build);
+  const ghostIsMine = ghostChoice === "best" && !!best;
   const carRef = useRef<THREE.Group>(null);
   const ghostRef = useRef<THREE.Group>(null);
   const sim = useRef({
@@ -142,8 +147,8 @@ function Sim({ ghost }: { ghost: Ghost }) {
 
   return (
     <>
-      <CarModel innerRef={carRef} />
-      <CarModel ghost innerRef={ghostRef} />
+      <CarModel build={build} innerRef={carRef} />
+      <CarModel build={ghostIsMine ? build : RIVAL_BUILD} ghost ghostColor={ghostIsMine ? build.trail : undefined} innerRef={ghostRef} />
     </>
   );
 }
@@ -233,6 +238,7 @@ export function Race() {
         <fog attach="fog" args={[PAPER, 120, 900]} />
         <hemisphereLight args={["#ffffff", "#B9B2A3", 1.6]} />
         <directionalLight position={[200, 300, 100]} intensity={1.6} />
+        <StudioEnvironment />
         <Ground />
         <TrackMesh track={track} />
         <Scenery track={track} />
