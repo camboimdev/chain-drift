@@ -5,6 +5,7 @@ import { create } from "zustand";
 import { RED_LINE, STEP, spawn, stepCar, type CarState, type Gear } from "../game/car";
 import { createCarAudio, type CarAudio } from "../game/audio";
 import { SkidMarks, type SkidMarksHandle } from "../game/SkidMarks";
+import { createMotion, updateMotion } from "../game/suspension";
 import { attachKeyboard, readInput } from "../game/input";
 import { LapClock, formatDelta, formatLap, ghostPose, ghostTimeAt, type Ghost } from "../game/lap";
 import { CarModel } from "../game/CarModel";
@@ -108,6 +109,7 @@ function Sim({ ghost, audio }: { ghost: Ghost; audio: CarAudio | null }) {
     camYaw: 0,
   });
   const marks = useRef<SkidMarksHandle>(null);
+  const motion = useMemo(createMotion, []);
   const { camera } = useThree();
   const camPos = useMemo(() => new THREE.Vector3(), []);
   const lookAt = useMemo(() => new THREE.Vector3(), []);
@@ -159,6 +161,7 @@ function Sim({ ghost, audio }: { ghost: Ghost; audio: CarAudio | null }) {
     }
 
     const car = s.car;
+    updateMotion(motion, car, dt);
     carRef.current?.position.set(car.x, 0, car.z);
     carRef.current?.rotation.set(0, -car.heading, 0);
 
@@ -218,7 +221,7 @@ function Sim({ ghost, audio }: { ghost: Ghost; audio: CarAudio | null }) {
   return (
     <>
       <SkidMarks ref={marks} />
-      <CarModel build={build} innerRef={carRef} />
+      <CarModel build={build} innerRef={carRef} motion={motion} />
       <CarModel build={ghostIsMine ? build : RIVAL_BUILD} ghost ghostColor={ghostIsMine ? build.trail : undefined} innerRef={ghostRef} />
     </>
   );

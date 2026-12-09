@@ -1,11 +1,15 @@
 /**
  * A car assembled from simple solids, driven entirely by a Build.
  * Built along +x (heading 0 in the physics), wheels on the ground at y = 0.
+ * Given a CarMotion, the front wheels steer, the wheels turn and the body
+ * rides on its springs.
  */
 
-import { useEffect, useMemo, type ComponentProps, type ReactNode, type Ref } from "react";
+import { useFrame } from "@react-three/fiber";
+import { useEffect, useMemo, useRef, type ComponentProps, type ReactNode, type Ref } from "react";
 import * as THREE from "three";
 import type { Build, Finish, WheelStyle } from "../data/customization";
+import type { CarMotion } from "./suspension";
 import { ACCENT, INK } from "../theme";
 
 const LENGTH = 4.3;
@@ -160,12 +164,17 @@ export function CarModel({
   ghost = false,
   ghostColor = ACCENT,
   innerRef,
+  motion,
 }: {
   build: Build;
   ghost?: boolean;
   ghostColor?: string;
   innerRef?: Ref<THREE.Group>;
+  motion?: CarMotion;
 }) {
+  const bodyRef = useRef<THREE.Group>(null);
+  const steerRefs = useRef<(THREE.Group | null)[]>([]);
+  const spinRefs = useRef<(THREE.Group | null)[]>([]);
   const ghostMat = useMemo(
     () => new THREE.MeshBasicMaterial({ color: ghostColor, transparent: true, opacity: 0.32, depthWrite: false }),
     [ghostColor],
@@ -250,11 +259,31 @@ export function CarModel({
     [b.plate],
   );
 
+  // Wheels: front pair first. Each has a side (s) for which way its spin turns.
+  const wheels = [axle, -axle].flatMap((x) => [-1, 1].map((s) => ({ x, s, front: x > 0 })));
+
+  useFrame(() => {
+    if (!motion) return;
+    const body = bodyRef.current;
+    if (body) {
+      body.position.y = motion.heave;
+      body.rotation.set(motion.roll, 0, motion.pitch);
+    }
+    wheels.forEach((w, i) => {
+      const steer = steerRefs.current[i];
+      if (steer) steer.rotation.y = w.front ? -motion.steer : 0;
+      const spin = spinRefs.current[i];
+      // The left wheels are mirrored, so their spin runs the other way.
+      if (spin) spin.rotation.z = (-w.s * (w.front ? motion.frontTread : motion.rearTread)) / radius;
+    });
+  });
+
   const headColor = b.headlights === "yellow" ? "#FFD34D" : b.headlights === "smoked" ? "#6B6B6B" : "#FFFFFF";
   const hasSideArt = b.livery === "flames" || (!!b.number && ["retro", "stripes", "side", "mismatch"].includes(b.livery));
 
   return (
     <group ref={innerRef}>
+      <group ref={bodyRef}>
       {/* Lower body cut into overhangs, wheel arches and doors, so the wheels sit in wells. */}
       {bodySegments.map((seg, i) => (
         <group key={i}>
@@ -412,26 +441,35 @@ export function CarModel({
           </Part>
         ))}
 
-      {/* Arches, flares and wheels. */}
-      {[axle, -axle].flatMap((x) =>
-        [-1, 1].map((s) => (
-          <group key={`${x}${s}`}>
-            {flare > 0 && (
-              <Part ctx={ctx} color={b.fenders === "widebody" ? b.paint : TRIM} paint={b.fenders === "widebody" ? b.finish : undefined} position={[x, Math.max(bottom + 0.05, radius + 0.05), s * (width / 2 + flare / 2)]}>
-                <boxGeometry args={[radius * 2 + 0.2, 0.1, flare + 0.02]} />
-              </Part>
-            )}
-            {b.mudflaps && (
-              <Part ctx={ctx} color={TRIM} position={[x - radius - 0.12, radius * 0.55, s * track]}>
-                <boxGeometry args={[0.02, radius * 1.1, tyreW + 0.04]} />
-              </Part>
-            )}
-            <group position={[x, radius, s * track]} rotation={[-s * camber, s > 0 ? 0 : Math.PI, 0]}>
-              <Wheel ctx={ctx} b={b} radius={radius} width={tyreW} />
+      {/* Arches and flares ride with the body. */}
+      {wheels.map(({ x, s }) => (
+        <group key={`${x}${s}`}>
+          {flare > 0 && (
+            <Part ctx={ctx} color={b.fenders === "widebody" ? b.paint : TRIM} paint={b.fenders === "widebody" ? b.finish : undefined} position={[x, Math.max(bottom + 0.05, radius + 0.05), s * (width / 2 + flare / 2)]}>
+              <boxGeometry args={[radius * 2 + 0.2, 0.1, flare + 0.02]} />
+            </Part>
+          )}
+          {b.mudflaps && (
+            <Part ctx={ctx} color={TRIM} position={[x - radius - 0.12, radius * 0.55, s * track]}>
+              <boxGeometry args={[0.02, radius * 1.1, tyreW + 0.04]} />
+            </Part>
+          )}
+        </group>
+      ))}
+      </group>
+
+      {/* Wheels stay on the road: they steer and spin, the body moves over them. */}
+      {wheels.map(({ x, s }, i) => (
+        <group key={`${x}${s}`} position={[x, radius, s * track]}>
+          <group ref={(g) => void (steerRefs.current[i] = g)}>
+            <group rotation={[-s * camber, s > 0 ? 0 : Math.PI, 0]}>
+              <group ref={(g) => void (spinRefs.current[i] = g)}>
+                <Wheel ctx={ctx} b={b} radius={radius} width={tyreW} />
+              </group>
             </group>
           </group>
-        )),
-      )}
+        </group>
+      ))}
 
       {b.underglow && !ghost && (
         <>

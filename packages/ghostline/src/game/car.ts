@@ -124,7 +124,7 @@ const COMBINED_B = Math.tan(Math.PI / (2 * PAC_C));
 /** Below this forward speed slip angles are measured against it, to stay stable at rest. */
 const SLIP_FLOOR = 3;
 
-const WHEEL_R = 0.32;
+export const WHEEL_R = 0.32;
 /** Both rear wheels, axle and diff, kg·m². */
 const WHEEL_INERTIA = 2.2;
 const ENGINE_INERTIA = 0.2;

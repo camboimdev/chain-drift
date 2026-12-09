@@ -29,6 +29,7 @@ brake, A handbrake); the clutch and lever stay on Shift and the mouse.
 | `src/game/bot.ts` | Line-following driver that produces the rival ghosts |
 | `src/game/World.tsx` | Three.js track, scenery and studio lighting |
 | `src/game/CarModel.tsx` | Car built from simple solids, driven entirely by a build |
+| `src/game/suspension.ts` | Steering wheels, wheel spin and body pitch, roll and heave on springs |
 | `src/data/customization.ts` | Every customisation option, the eight niche presets, tuning |
 | `src/screens/*` | Home, garage, pre-race, race (HUD) and result screens |
 | `src/state/game.ts` | Screen flow, picks, best lap (kept in `localStorage`) |
