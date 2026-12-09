@@ -1,42 +1,29 @@
-# Copy button on every address the app prints
+# Ghostline prototype
 
-Every address on screen is truncated to fit its panel, so the only way to use
-one is to copy it. One shared control now carries that everywhere, contract
-addresses included.
+Chain Drift is being reborn as Ghostline: a daily time-trial where you race
+other players' ghosts. This is the frontend-only prototype, with mocks and no
+wallet, in `packages/ghostline`.
 
 ## Done
 
-- [x] `components/CopyAddress.tsx` — address text plus a copy glyph, one button,
-      accent tick for 1.2s, full address in `title`, async clipboard with a
-      selection fallback for non-secure origins.
-- [x] Wallet drawer: connected address.
-- [x] Wallet drawer: new CONTRACTS block — DRIFT, CAR NFT, ESCROW, LEADERBOARD,
-      read from `config/chain`; an unconfigured address shows a dash.
-- [x] Onboarding step 1: the full wallet address.
-- [x] Leaderboard rows, waiting-room grid slots.
-- [x] Garage header OWNER, spec sheet OWNER, car HUD OWNER.
-- [x] `pnpm lint`, `tsc -b`, `pnpm build` clean.
+- [x] New package `@ghostline/app` (React 19, Vite, react-three-fiber, zustand).
+- [x] Screens from the design canvas: home (track of the day), pre-race (car,
+      ghost, sectors), race HUD, result.
+- [x] Arcade car physics at a fixed 120 Hz step; handbrake drift; off-road drag.
+- [x] Lap clock with three sectors; ghost recorded at 20 Hz and interpolated.
+- [x] Rival ghosts are bot laps driven through the same physics at load.
+- [x] Live delta vs ghost by distance driven; minimap with car and ghost.
+- [x] Personal best kept in `localStorage` and offered as a ghost.
+- [x] Vitest: track length, bot laps finish, sectors sum, pace order, determinism.
+- [x] `tsc -b`, `eslint`, `vite build` clean.
 
 ## Review
 
-**One control, each panel's own truncation.** The panels shorten addresses three
-different ways (`0x1234…cdef`, 10/6, 8/4). Unifying them would have been a
-visual change nobody asked for, so `CopyAddress` takes an optional `label` and
-each call site keeps the text it already showed; the default short form is only
-used where there was no address on screen before — the contracts block.
+**Ghosts by distance, not time.** The delta compares when the ghost reached the
+distance the player has driven, which is what a racer reads as "ahead/behind".
 
-**The glyph is the affordance, the row is the target.** A separate icon button
-next to the text would double the hit targets in rows that are already 9px tall.
-The whole thing is one `<button>`; `stopPropagation` keeps it from firing the
-row click behind it.
+**Determinism first.** No randomness in physics, fixed step, so an input log
+replays the same lap. That is the anti-cheat path for when laps pay out.
 
-**Contract addresses had nowhere to live.** They were only in `config/chain`,
-never rendered. They sit in the wallet drawer under the balances — it is the one
-surface that is already about the chain rather than about the race.
-
-**Clipboard failures stay silent.** A blocked clipboard leaves the address on
-screen and selectable; an error banner over a 9px HUD row would cost more than
-the failure does.
-
-**`pointerEvents: "auto"`** is set on the button because the garage header
-overlay is `pointerEvents: "none"` — without it the copy target there is dead.
+**Not done:** touch controls, sound, real handling tuning on a keyboard by a
+person, the Archive/Cars/Leagues screens (shown in the nav, not built).
