@@ -10,6 +10,7 @@ import { attachKeyboard, readInput } from "../game/input";
 import { LapClock, formatDelta, formatLap, ghostPose, ghostTimeAt, type Ghost } from "../game/lap";
 import { CarModel } from "../game/CarModel";
 import { StudioEnvironment, TrackMesh } from "../game/World";
+import { Roadside } from "../game/Roadside";
 import { HAZE, Horizon, Scenery, SUN_DIR, Terrain, Water } from "../game/Landscape";
 import { poseOn, surfaceAt } from "../game/terrain";
 import { defaultBuild } from "../data/customization";
@@ -23,8 +24,11 @@ const RIVAL_BUILD = defaultBuild();
 /** Rival ghosts are driven in the first car (see rivalGhosts). */
 const RIVAL_CAR = "mira";
 const FINISH_HOLD = 1.4;
-const CAM_DISTANCE = 10;
-const CAM_PITCH = 0.18;
+/** Chase camera: close and low behind the car, widening with speed. */
+const CAM_DISTANCE = 6;
+const CAM_PITCH = 0.13;
+const CAM_FOV = 56;
+const CAM_FOV_FAST = 72;
 const TACH_MAX = 8000;
 /** The tach bar turns red here: time to shift up. */
 const SHIFT_LIGHT = 6900;
@@ -124,7 +128,7 @@ function Sim({ ghost, audio }: { ghost: Ghost; audio: CarAudio | null }) {
   useEffect(() => {
     useHud.setState(INITIAL_HUD);
     const c = sim.current.car;
-    camera.position.set(c.x - Math.cos(c.heading) * 11, c.y + 4.5, c.z - Math.sin(c.heading) * 11);
+    camera.position.set(c.x - Math.cos(c.heading) * CAM_DISTANCE, c.y + 1.7, c.z - Math.sin(c.heading) * CAM_DISTANCE);
     camPos.copy(camera.position);
     sim.current.camYaw = c.heading;
     sim.current.camY = c.y;
@@ -189,12 +193,19 @@ function Sim({ ghost, audio }: { ghost: Ghost; audio: CarAudio | null }) {
     s.camYaw += dy * (1 - Math.exp(-4 * dt));
     // Height follows the road softly, so crests and dips read without jolts.
     s.camY += (car.y - s.camY) * (1 - Math.exp(-5 * dt));
-    const dist = CAM_DISTANCE + spd * 0.05;
+    const dist = CAM_DISTANCE + spd * 0.03;
     const flat = Math.cos(CAM_PITCH) * dist;
-    camPos.set(car.x - Math.cos(s.camYaw) * flat, s.camY + 1.3 + Math.sin(CAM_PITCH) * dist + spd * 0.015, car.z - Math.sin(s.camYaw) * flat);
-    camera.position.lerp(camPos, 1 - Math.exp(-7 * dt));
-    lookAt.set(car.x + Math.cos(car.heading) * 2, s.camY + 1.1, car.z + Math.sin(car.heading) * 2);
+    camPos.set(car.x - Math.cos(s.camYaw) * flat, s.camY + 0.95 + Math.sin(CAM_PITCH) * dist, car.z - Math.sin(s.camYaw) * flat);
+    camera.position.lerp(camPos, 1 - Math.exp(-9 * dt));
+    // Aim past the car so it sits in the lower third and the road ahead fills the frame.
+    lookAt.set(car.x + Math.cos(car.heading) * 5, s.camY + 1.05, car.z + Math.sin(car.heading) * 5);
     camera.lookAt(lookAt);
+    const cam = camera as THREE.PerspectiveCamera;
+    const fov = CAM_FOV + (CAM_FOV_FAST - CAM_FOV) * Math.min(1, spd / 60);
+    if (Math.abs(cam.fov - fov) > 0.05) {
+      cam.fov += (fov - cam.fov) * (1 - Math.exp(-3 * dt));
+      cam.updateProjectionMatrix();
+    }
 
     audio?.update(car.stalled ? 0 : car.rpm, car.throttle, car.skid, car.grinding);
 
@@ -356,7 +367,7 @@ export function Race() {
 
   return (
     <div className="race">
-      <Canvas key={runId} camera={{ fov: 62, near: 0.5, far: 4500 }} dpr={[1, 2]}>
+      <Canvas key={runId} camera={{ fov: CAM_FOV, near: 0.3, far: 4500 }} dpr={[1, 2]}>
         <color attach="background" args={[HAZE]} />
         <fog attach="fog" args={[HAZE, 260, 2600]} />
         <hemisphereLight args={["#EEF0EC", "#6E6246", 0.75]} />
@@ -366,6 +377,7 @@ export function Race() {
         <Terrain track={track} />
         <Water track={track} />
         <TrackMesh track={track} />
+        <Roadside track={track} />
         <Scenery track={track} />
         <Sim ghost={ghost} audio={audio} />
       </Canvas>

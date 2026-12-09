@@ -1,271 +1,415 @@
-import { useLayoutEffect, useMemo } from "react";
+import { useLayoutEffect, useMemo, useRef, type ReactNode, type Ref } from "react";
 import { useThree } from "@react-three/fiber";
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
 import * as THREE from "three";
 import type { Track } from "./track";
 import { terrainHeight } from "./terrain";
-import { INK, PAPER, ACCENT } from "../theme";
+import { bendRadii, canvas, canvasTexture, facing, grow, profile, rng, runsOf, samplesIn, strip } from "./roadGeometry";
 
-const ROAD = "#2A2926";
-const CONCRETE = "#DAD5CA";
+const CONCRETE = "#CFCBC2";
+const STEEL = "#AEB3B5";
+const SIGN_GREEN = "#1F5E3B";
+const LINE_WHITE = "#ECE9E1";
+const LINE_YELLOW = "#E8B91E";
 /** Layers on the road sit a hair above each other so they never fight. */
-const LIFT = { road: 0.03, line: 0.045, kerb: 0.05, start: 0.055 };
+const LIFT = { road: 0.03, line: 0.04, start: 0.045, studs: 0.05 };
+/** Lanes end at the white edge line; the paved shoulder runs on to the edge of the road. */
+export const EDGE_LINE = 4.3;
+/** Metres of road one tile of the asphalt texture covers. */
+const ROAD_TILE = 48;
+const CENTRE_HALF = 0.2;
 
-function ribbon(track: Track, inner: number, outer: number, lift: number, colorAt?: (i: number) => THREE.Color) {
-  const { samples, tangents, heights } = track;
-  const n = samples.length;
-  const pos: number[] = [];
-  const col: number[] = [];
-  const idx: number[] = [];
-  for (let i = 0; i < n; i++) {
-    const p = samples[i];
-    const t = tangents[i];
-    const nx = -t.z;
-    const nz = t.x;
-    const y = heights[i] + lift;
-    pos.push(p.x + nx * inner, y, p.z + nz * inner, p.x + nx * outer, y, p.z + nz * outer);
-    if (colorAt) {
-      const c = colorAt(i);
-      col.push(c.r, c.g, c.b, c.r, c.g, c.b);
-    }
-    const a = i * 2;
-    const b = ((i + 1) % n) * 2;
-    idx.push(a, b, a + 1, a + 1, b, b + 1);
+/**
+ * Asphalt seen from above, one tile 16 m wide: aggregate, polished wheel
+ * tracks, an older paved shoulder, patches, cracks and the white edge lines.
+ */
+function asphaltTexture(halfWidth: number): THREE.CanvasTexture {
+  const W = 512;
+  const H = 1536;
+  const pxPerM = W / (halfWidth * 2);
+  const X = (m: number) => (m + halfWidth) * pxPerM;
+  const [c, g] = canvas(W, H);
+  const r = rng(99);
+  g.fillStyle = "#3A3936";
+  g.fillRect(0, 0, W, H);
+  // The shoulders were laid earlier and have faded.
+  g.fillStyle = "#4A4843";
+  g.fillRect(0, 0, X(-EDGE_LINE - 0.2), H);
+  g.fillRect(X(EDGE_LINE + 0.2), 0, W - X(EDGE_LINE + 0.2), H);
+  // Aggregate: thousands of specks, light and dark.
+  for (let i = 0; i < 60000; i++) {
+    const v = r();
+    g.fillStyle = v > 0.5 ? `rgba(200,196,186,${0.05 + r() * 0.14})` : `rgba(10,10,9,${0.08 + r() * 0.2})`;
+    const s = r() < 0.9 ? 1 : 2;
+    g.fillRect(r() * W, r() * H, s, s);
   }
-  const g = new THREE.BufferGeometry();
-  g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
-  if (colorAt) g.setAttribute("color", new THREE.Float32BufferAttribute(col, 3));
-  g.setIndex(idx);
-  g.computeVertexNormals();
-  return g;
+  // Wheel tracks: tyres polish two dark bands in each lane.
+  for (const lane of [-1, 1]) {
+    for (const track of [1.1, 3.1]) {
+      const x = X(lane * track);
+      const grad = g.createLinearGradient(x - 0.5 * pxPerM, 0, x + 0.5 * pxPerM, 0);
+      grad.addColorStop(0, "rgba(0,0,0,0)");
+      grad.addColorStop(0.5, "rgba(12,12,11,0.22)");
+      grad.addColorStop(1, "rgba(0,0,0,0)");
+      g.fillStyle = grad;
+      g.fillRect(x - 0.5 * pxPerM, 0, pxPerM, H);
+    }
+  }
+  // Patches of newer and older tarmac, clear of the tile's ends so it repeats cleanly.
+  for (let i = 0; i < 4; i++) {
+    const w = (0.8 + r() * 1.6) * pxPerM;
+    const h = (1.2 + r() * 3) * pxPerM;
+    const x = X(-halfWidth + 0.5) + r() * (W - w - pxPerM);
+    const y = 40 + r() * (H - h - 80);
+    g.fillStyle = r() > 0.5 ? "rgba(20,20,19,0.16)" : "rgba(95,92,86,0.12)";
+    g.fillRect(x, y, w, h);
+    g.strokeStyle = "rgba(15,15,14,0.3)";
+    g.lineWidth = 1.5;
+    g.strokeRect(x, y, w, h);
+  }
+  // Cracks: a few meandering hairlines, most along the shoulder seam.
+  g.strokeStyle = "rgba(14,14,13,0.65)";
+  g.lineWidth = 1.2;
+  for (let i = 0; i < 9; i++) {
+    const seam = i < 5;
+    let x = seam ? X((r() > 0.5 ? 1 : -1) * (EDGE_LINE + 0.25)) : r() * W;
+    let y = 60 + r() * (H - 300);
+    g.beginPath();
+    g.moveTo(x, y);
+    for (let k = 0; k < 14; k++) {
+      x += seam ? (r() - 0.5) * 6 : (r() - 0.5) * 16;
+      y += seam ? 8 + r() * 10 : (r() - 0.3) * 10;
+      g.lineTo(x, y);
+    }
+    g.stroke();
+  }
+  // Edge lines, a little worn.
+  for (const side of [-1, 1]) {
+    const x = X(side * EDGE_LINE) - 0.075 * pxPerM;
+    g.fillStyle = LINE_WHITE;
+    g.fillRect(x, 0, 0.15 * pxPerM, H);
+    for (let i = 0; i < 220; i++) {
+      g.fillStyle = `rgba(58,57,54,${0.3 + r() * 0.5})`;
+      g.fillRect(x + r() * 0.15 * pxPerM, r() * H, 1 + r() * 2, 1 + r() * 3);
+    }
+  }
+  return canvasTexture(c, true);
 }
 
-/** A strip between two (offset, height-above-road) edges over a run of samples. */
-function strip(track: Track, from: number, to: number, a: [number, number], b: [number, number]) {
-  const { samples, tangents, heights } = track;
-  const n = samples.length;
-  const pos: number[] = [];
-  const idx: number[] = [];
-  for (let k = 0, i = from; i <= to; i++, k++) {
-    const j = (i + n) % n;
-    const p = samples[j];
-    const t = tangents[j];
-    const y = heights[j];
-    pos.push(p.x - t.z * a[0], y + a[1], p.z + t.x * a[0], p.x - t.z * b[0], y + b[1], p.z + t.x * b[0]);
-    if (i < to) idx.push(k * 2, k * 2 + 2, k * 2 + 1, k * 2 + 1, k * 2 + 2, k * 2 + 3);
+/** Yellow centre marking: a dashed single line or a double solid one, 0.4 m wide. */
+function centreTexture(dashed: boolean): THREE.CanvasTexture {
+  const W = 32;
+  const H = dashed ? 512 : 64;
+  const [c, g] = canvas(W, H);
+  g.fillStyle = LINE_YELLOW;
+  if (dashed) {
+    // 4 m of paint every 12 m: the tile covers 12 m.
+    g.fillRect(W * 0.35, 0, W * 0.3, H / 3);
+  } else {
+    g.fillRect(W * 0.08, 0, W * 0.3, H);
+    g.fillRect(W * 0.62, 0, W * 0.3, H);
   }
-  const g = new THREE.BufferGeometry();
-  g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
-  g.setIndex(idx);
-  g.computeVertexNormals();
-  return g;
+  return canvasTexture(c, true);
+}
+
+function checkerTexture(): THREE.CanvasTexture {
+  const [c, g] = canvas(256, 32);
+  for (let i = 0; i < 16; i++) {
+    for (let j = 0; j < 2; j++) {
+      g.fillStyle = (i + j) % 2 ? "#151515" : LINE_WHITE;
+      g.fillRect(i * 16, j * 16, 16, 16);
+    }
+  }
+  return canvasTexture(c);
+}
+
+/** Overtaking is barred near bends and on the bridge. */
+function noPassing(track: Track, bridge: boolean[]): boolean[] {
+  const radii = bendRadii(track, 15);
+  return grow(
+    radii.map((r, i) => Math.abs(r) < 260 || bridge[i]),
+    samplesIn(track, 60),
+  );
+}
+
+function bridgeFlags(track: Track): boolean[] {
+  return track.samples.map((p, i) => terrainHeight(track, p.x, p.z, { index: i, d: 0 }) < track.heights[i] - 0.8);
 }
 
 export function TrackMesh({ track }: { track: Track }) {
   const hw = track.halfWidth;
-  const { road, left, right, centre, start } = useMemo(() => {
-    const red = new THREE.Color(ACCENT);
-    const white = new THREE.Color(PAPER);
-    const asphalt = new THREE.Color(ROAD);
-    const kerb = (i: number) => (Math.floor(i / 6) % 2 ? red : white);
+  const parts = useMemo(() => {
     const n = track.samples.length;
+    const bridge = bridgeFlags(track);
+    const solid = noPassing(track, bridge);
+    const centre = (flags: boolean[], tex: THREE.Texture, tile: number) =>
+      runsOf(flags).map(([a, b]) => ({ g: strip(track, a, b + 1, [-CENTRE_HALF, LIFT.line], [CENTRE_HALF, LIFT.line], tile), tex }));
+    const dashed = centreTexture(true);
+    const double = centreTexture(false);
     return {
-      road: ribbon(track, -hw, hw, LIFT.road),
-      left: ribbon(track, -hw - 1.2, -hw, LIFT.kerb, kerb),
-      right: ribbon(track, hw, hw + 1.2, LIFT.kerb, kerb),
-      centre: ribbon(track, -0.15, 0.15, LIFT.line, (i) => (Math.floor(i / 8) % 2 ? white : asphalt)),
-      start: strip(track, n - 1, n + 1, [-hw, LIFT.start], [hw, LIFT.start]),
+      road: strip(track, 0, n, [-hw, LIFT.road], [hw, LIFT.road], ROAD_TILE),
+      asphalt: asphaltTexture(hw),
+      edges: [-1, 1].map((s) => strip(track, 0, n, [hw * s, LIFT.road], [hw * s, -0.18])),
+      lines: [...centre(solid, double, 2), ...centre(solid.map((f) => !f), dashed, 12)],
+      start: strip(track, -1, 1, [-hw, LIFT.start], [hw, LIFT.start], 1.9),
+      checker: checkerTexture(),
+      bridge,
     };
   }, [track, hw]);
 
   return (
     <group>
-      <mesh geometry={road}>
-        <meshStandardMaterial color={ROAD} roughness={0.9} side={THREE.DoubleSide} />
+      <mesh geometry={parts.road}>
+        <meshStandardMaterial map={parts.asphalt} roughness={0.92} envMapIntensity={0.3} />
       </mesh>
-      <mesh geometry={left}>
-        <meshStandardMaterial vertexColors roughness={0.8} side={THREE.DoubleSide} />
-      </mesh>
-      <mesh geometry={right}>
-        <meshStandardMaterial vertexColors roughness={0.8} side={THREE.DoubleSide} />
-      </mesh>
-      <mesh geometry={centre}>
-        <meshStandardMaterial vertexColors roughness={0.8} side={THREE.DoubleSide} />
-      </mesh>
-      <mesh geometry={start}>
-        <meshStandardMaterial color={PAPER} side={THREE.DoubleSide} />
+      {parts.edges.map((g, i) => (
+        <mesh key={i} geometry={g}>
+          <meshStandardMaterial color="#34332F" roughness={1} side={THREE.DoubleSide} />
+        </mesh>
+      ))}
+      {parts.lines.map((l, i) => (
+        <mesh key={i} geometry={l.g}>
+          <meshStandardMaterial map={l.tex} transparent alphaTest={0.01} roughness={0.7} envMapIntensity={0.3} depthWrite={false} />
+        </mesh>
+      ))}
+      <mesh geometry={parts.start}>
+        <meshStandardMaterial map={parts.checker} roughness={0.7} envMapIntensity={0.3} />
       </mesh>
       <StartGantry track={track} />
-      <Bridges track={track} />
-      <Chevrons track={track} />
+      <Bridges track={track} bridge={parts.bridge} />
+      <Guardrails track={track} bridge={parts.bridge} />
+      <Studs track={track} />
     </group>
   );
 }
 
-function bannerTexture(text: string, w: number, h: number): THREE.CanvasTexture {
-  const c = document.createElement("canvas");
-  c.width = w;
-  c.height = h;
-  const g = c.getContext("2d")!;
-  g.fillStyle = INK;
-  g.fillRect(0, 0, w, h);
-  g.fillStyle = ACCENT;
-  g.fillRect(0, h - 8, w, 8);
-  g.fillStyle = PAPER;
-  g.font = `700 ${Math.round(h * 0.42)}px 'JetBrains Mono', monospace`;
-  g.textAlign = "center";
+function gantryTexture(name: string): THREE.CanvasTexture {
+  const W = 1024;
+  const H = 240;
+  const [c, g] = canvas(W, H);
+  g.fillStyle = SIGN_GREEN;
+  g.fillRect(0, 0, W, H);
+  g.strokeStyle = LINE_WHITE;
+  g.lineWidth = 7;
+  g.strokeRect(12, 12, W - 24, H - 24);
+  g.fillStyle = LINE_WHITE;
   g.textBaseline = "middle";
-  g.fillText(text, w / 2, h * 0.47);
-  const tex = new THREE.CanvasTexture(c);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.anisotropy = 4;
-  return tex;
+  g.font = "700 92px 'JetBrains Mono', monospace";
+  g.fillText("GHOSTLINE", 54, 98);
+  g.font = "600 42px 'JetBrains Mono', monospace";
+  g.fillText(`${name.toUpperCase()} · LARGADA`, 58, 178);
+  // Up arrow on the right, as on a lane sign.
+  g.beginPath();
+  g.moveTo(W - 120, 50);
+  g.lineTo(W - 64, 112);
+  g.lineTo(W - 100, 112);
+  g.lineTo(W - 100, 192);
+  g.lineTo(W - 140, 192);
+  g.lineTo(W - 140, 112);
+  g.lineTo(W - 176, 112);
+  g.closePath();
+  g.fill();
+  return canvasTexture(c);
 }
 
-/** Yaw that turns a plane's face back along the direction of travel. */
-const facing = (t: { x: number; z: number }) => Math.atan2(-t.x, -t.z);
-
+/** An overhead green sign on a steel portal marks the start and finish. */
 function StartGantry({ track }: { track: Track }) {
   const p = track.samples[0];
   const t = track.tangents[0];
   const y = track.heights[0];
-  const hw = track.halfWidth + 2;
-  const nx = -t.z;
-  const nz = t.x;
+  const span = track.halfWidth + 1.4;
   const yaw = facing(t);
-  const banner = useMemo(() => bannerTexture(`GHOSTLINE · ${track.def.name.toUpperCase()}`, 1024, 96), [track]);
+  const board = useMemo(() => gantryTexture(track.def.name), [track]);
   return (
-    <group>
+    <group position={[p.x, y, p.z]} rotation={[0, yaw, 0]}>
       {[-1, 1].map((s) => (
-        <mesh key={s} position={[p.x + nx * hw * s, y + 4.5, p.z + nz * hw * s]}>
-          <boxGeometry args={[0.6, 9, 0.6]} />
-          <meshStandardMaterial color={INK} />
+        <mesh key={s} position={[span * s, 3.6, 0]}>
+          <cylinderGeometry args={[0.22, 0.26, 7.2, 10]} />
+          <meshStandardMaterial color={STEEL} metalness={0.6} roughness={0.4} />
         </mesh>
       ))}
-      <group position={[p.x, y + 9.2, p.z]} rotation={[0, yaw, 0]}>
-        <mesh>
-          <boxGeometry args={[hw * 2 + 0.6, 1.3, 0.8]} />
-          <meshStandardMaterial color={INK} />
+      {[6.7, 7.5].map((h) => (
+        <mesh key={h} position={[0, h, 0.35]}>
+          <boxGeometry args={[span * 2, 0.14, 0.14]} />
+          <meshStandardMaterial color={STEEL} metalness={0.6} roughness={0.4} />
         </mesh>
-        {[1, -1].map((s) => (
-          <mesh key={s} position={[0, 0, 0.41 * s]} rotation={[0, s > 0 ? 0 : Math.PI, 0]}>
-            <planeGeometry args={[hw * 2 + 0.4, 1.2]} />
-            <meshBasicMaterial map={banner} />
-          </mesh>
-        ))}
+      ))}
+      <group position={[3, 7.1, 0]}>
+        <mesh>
+          <boxGeometry args={[9.6, 2.25, 0.12]} />
+          <meshStandardMaterial color="#9A9E9F" metalness={0.5} roughness={0.5} />
+        </mesh>
+        <mesh position={[0, 0, 0.07]}>
+          <planeGeometry args={[9.6, 2.25]} />
+          <meshStandardMaterial map={board} roughness={0.6} envMapIntensity={0.3} />
+        </mesh>
       </group>
     </group>
   );
 }
 
-/** Where the ground drops away under the road, the road becomes a bridge with parapets. */
-function Bridges({ track }: { track: Track }) {
+/** New Jersey barrier profile, from the road edge outwards: offset, height. */
+const NEW_JERSEY: [number, number][] = [
+  [0, 0],
+  [0.05, 0.08],
+  [0.2, 0.33],
+  [0.27, 0.82],
+  [0.42, 0.82],
+  [0.42, -1.25],
+];
+
+/** Where the ground drops away under the road: a concrete deck with New Jersey barriers. */
+function Bridges({ track, bridge }: { track: Track; bridge: boolean[] }) {
   const parts = useMemo(() => {
-    const { samples, heights } = track;
-    const n = samples.length;
-    const over = samples.map((p, i) => terrainHeight(track, p.x, p.z, { index: i, d: 0 }) < heights[i] - 0.8);
-    const runs: [number, number][] = [];
-    for (let i = 0; i < n; i++) {
-      if (over[i] && !over[(i - 1 + n) % n]) {
-        let j = i;
-        while (over[(j + 1) % n] && j - i < n) j++;
-        runs.push([i - 8, j + 8]);
-      }
-    }
     const hw = track.halfWidth;
-    const edge = hw + 1.25;
-    const deck = -1.3;
-    return runs.flatMap(([a, b]) => [
-      { g: strip(track, a, b, [-edge, deck], [edge, deck]), color: CONCRETE },
-      ...[-1, 1].flatMap((s) => [
-        { g: strip(track, a, b, [edge * s, deck], [edge * s, 0.06]), color: CONCRETE },
-        { g: strip(track, a, b, [(edge + 0.05) * s, 0], [(edge + 0.05) * s, 0.95]), color: CONCRETE },
-        { g: strip(track, a, b, [(edge - 0.3) * s, 0.95], [(edge + 0.05) * s, 0.95]), color: INK },
-        { g: strip(track, a, b, [(edge - 0.3) * s, 0.06], [(edge - 0.3) * s, 0.95]), color: CONCRETE },
-      ]),
+    return runsOf(bridge, samplesIn(track, 8)).flatMap(([a, b]) => [
+      strip(track, a, b, [-hw - 0.42, -1.25], [hw + 0.42, -1.25]),
+      ...[-1, 1].flatMap((s) => profile(track, a, b, NEW_JERSEY.map(([o, h]) => [(hw + o) * s, h + LIFT.road] as [number, number]))),
     ]);
-  }, [track]);
+  }, [track, bridge]);
   return (
     <group>
-      {parts.map((p, i) => (
-        <mesh key={i} geometry={p.g}>
-          <meshStandardMaterial color={p.color} roughness={0.9} side={THREE.DoubleSide} />
+      {parts.map((g, i) => (
+        <mesh key={i} geometry={g}>
+          <meshStandardMaterial color={CONCRETE} roughness={0.95} side={THREE.DoubleSide} envMapIntensity={0.3} />
         </mesh>
       ))}
     </group>
   );
 }
 
-function chevronTexture(right: boolean): THREE.CanvasTexture {
-  const w = 256;
-  const h = 128;
-  const c = document.createElement("canvas");
-  c.width = w;
-  c.height = h;
-  const g = c.getContext("2d")!;
-  g.fillStyle = ACCENT;
-  g.fillRect(0, 0, w, h);
-  g.strokeStyle = PAPER;
-  g.lineWidth = 22;
-  g.lineJoin = "miter";
-  for (let k = 0; k < 2; k++) {
-    const x = 70 + k * 80;
-    const d = right ? 1 : -1;
-    g.beginPath();
-    g.moveTo(x - 22 * d, 22);
-    g.lineTo(x + 22 * d, h / 2);
-    g.lineTo(x - 22 * d, h - 22);
-    g.stroke();
-  }
-  const tex = new THREE.CanvasTexture(c);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  return tex;
-}
+/** W-beam cross-section, offset from the road edge and height. */
+const W_BEAM: [number, number][] = [
+  [1.0, 0.48],
+  [0.93, 0.56],
+  [1.0, 0.64],
+  [0.93, 0.72],
+  [1.0, 0.8],
+];
+const POST_EVERY = 4;
+const DELINEATOR_EVERY = 25;
 
-/** Red chevron boards on the outside of the tightest bends. */
-function Chevrons({ track }: { track: Track }) {
-  const boards = useMemo(() => {
-    const { samples, tangents } = track;
-    const n = samples.length;
-    const stepLen = track.length / n;
-    const span = Math.round(8 / stepLen);
-    const out: { x: number; y: number; z: number; yaw: number; right: boolean }[] = [];
-    let last = -Infinity;
-    for (let i = 0; i < n; i++) {
-      const a = tangents[(i - span + n) % n];
-      const b = tangents[(i + span) % n];
-      const cross = a.x * b.z - a.z * b.x;
-      const turn = Math.atan2(Math.abs(cross), a.x * b.x + a.z * b.z);
-      const radius = (2 * span * stepLen) / Math.max(1e-6, turn);
-      if (radius > 30 || i - last < Math.round(11 / stepLen)) continue;
-      last = i;
-      const right = cross > 0;
-      const off = (track.halfWidth + 4) * (right ? -1 : 1);
-      const t = tangents[i];
-      const x = samples[i].x - t.z * off;
-      const z = samples[i].z + t.x * off;
-      out.push({ x, z, y: terrainHeight(track, x, z, { index: i, d: Math.abs(off) }), yaw: facing(t) + (right ? -0.35 : 0.35), right });
+/**
+ * Steel guardrails on the outside of bends, where the ground falls away
+ * beside the road and on the approaches to the bridge; white delineator
+ * posts everywhere else.
+ */
+function Guardrails({ track, bridge }: { track: Track; bridge: boolean[] }) {
+  const { beams, posts, delineators } = useMemo(() => {
+    const hw = track.halfWidth;
+    const { samples, tangents, heights } = track;
+    const radii = bendRadii(track, 12);
+    const approach = grow(bridge, samplesIn(track, 45));
+    const sides = [-1, 1].map((side) => {
+      const flags = samples.map((p, i) => {
+        if (bridge[i]) return false;
+        const outside = Math.abs(radii[i]) < 70 && Math.sign(radii[i]) === -side;
+        const t = tangents[i];
+        const x = p.x - t.z * (hw + 5) * side;
+        const z = p.z + t.x * (hw + 5) * side;
+        const drop = heights[i] - terrainHeight(track, x, z, { index: i, d: hw + 5 }) > 1.3;
+        return outside || drop || approach[i];
+      });
+      return { side, flags: grow(flags, samplesIn(track, 10)).map((f, i) => f && !bridge[i]) };
+    });
+    const beamGeos = sides.flatMap(({ side, flags }) =>
+      runsOf(flags).flatMap(([a, b]) => profile(track, a, b, W_BEAM.map(([o, h]) => [(hw + o) * side, h] as [number, number]))),
+    );
+    const postAt: THREE.Matrix4[] = [];
+    const delAt: THREE.Matrix4[] = [];
+    const step = samplesIn(track, POST_EVERY);
+    const delStep = samplesIn(track, DELINEATOR_EVERY);
+    const m = new THREE.Matrix4();
+    const q = new THREE.Quaternion();
+    for (const { side, flags } of sides) {
+      for (let i = 0; i < samples.length; i++) {
+        const t = tangents[i];
+        q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), -Math.atan2(t.z, t.x));
+        const at = (off: number, h: number) => new THREE.Vector3(samples[i].x - t.z * off * side, heights[i] + h, samples[i].z + t.x * off * side);
+        if (flags[i] && i % step === 0) postAt.push(m.clone().compose(at(hw + 1.07, 0.4), q, new THREE.Vector3(1, 1, 1)));
+        if (!flags[i] && !bridge[i] && i % delStep === (side > 0 ? 0 : delStep >> 1)) delAt.push(m.clone().compose(at(hw + 0.9, 0.5), q, new THREE.Vector3(1, 1, 1)));
+      }
     }
-    return out;
-  }, [track]);
-  const tex = useMemo(() => ({ right: chevronTexture(true), left: chevronTexture(false) }), []);
+    return { beams: beamGeos, posts: postAt, delineators: delAt };
+  }, [track, bridge]);
+
   return (
     <group>
-      {boards.map((b, i) => (
-        <group key={i} position={[b.x, b.y, b.z]} rotation={[0, b.yaw, 0]}>
-          <mesh position={[0, 1.55, 0]}>
-            <planeGeometry args={[2.2, 1.1]} />
-            <meshStandardMaterial map={b.right ? tex.right : tex.left} side={THREE.DoubleSide} />
-          </mesh>
-          {[-0.8, 0.8].map((x) => (
-            <mesh key={x} position={[x, 0.55, -0.03]}>
-              <boxGeometry args={[0.08, 1.1, 0.08]} />
-              <meshStandardMaterial color={INK} />
-            </mesh>
-          ))}
-        </group>
+      {beams.map((g, i) => (
+        <mesh key={i} geometry={g}>
+          <meshStandardMaterial color={STEEL} metalness={0.75} roughness={0.32} side={THREE.DoubleSide} />
+        </mesh>
       ))}
+      <Instanced matrices={posts} color="#7E8386" metalness={0.5}>
+        <boxGeometry args={[0.12, 0.85, 0.16]} />
+      </Instanced>
+      <Instanced matrices={delineators} color="#F1EFEA">
+        <boxGeometry args={[0.1, 1.0, 0.12]} />
+      </Instanced>
+      <Instanced matrices={delineators.map((m) => m.clone().multiply(new THREE.Matrix4().makeTranslation(0, 0.3, 0)))} color="#141414">
+        <boxGeometry args={[0.105, 0.14, 0.125]} />
+      </Instanced>
     </group>
+  );
+}
+
+/** Reflective road studs: yellow on the centre line, white beside the edge lines. */
+function Studs({ track }: { track: Track }) {
+  const { yellow, white } = useMemo(() => {
+    const { samples, tangents, heights } = track;
+    const m = new THREE.Matrix4();
+    const q = new THREE.Quaternion();
+    const one = new THREE.Vector3(1, 1, 1);
+    const yellowAt: THREE.Matrix4[] = [];
+    const whiteAt: THREE.Matrix4[] = [];
+    const step = samplesIn(track, 8);
+    for (let i = 0; i < samples.length; i += step) {
+      const t = tangents[i];
+      q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), -Math.atan2(t.z, t.x));
+      const at = (off: number) => new THREE.Vector3(samples[i].x - t.z * off, heights[i] + LIFT.studs, samples[i].z + t.x * off);
+      yellowAt.push(m.clone().compose(at(0), q, one));
+      if ((i / step) % 2 === 0) for (const s of [-1, 1]) whiteAt.push(m.clone().compose(at(s * (EDGE_LINE - 0.25)), q, one));
+    }
+    return { yellow: yellowAt, white: whiteAt };
+  }, [track]);
+  return (
+    <group>
+      <Instanced matrices={yellow} color={LINE_YELLOW} emissive={0.25}>
+        <boxGeometry args={[0.1, 0.02, 0.1]} />
+      </Instanced>
+      <Instanced matrices={white} color={LINE_WHITE} emissive={0.2}>
+        <boxGeometry args={[0.1, 0.02, 0.1]} />
+      </Instanced>
+    </group>
+  );
+}
+
+export function Instanced({
+  matrices,
+  color,
+  metalness = 0,
+  emissive = 0,
+  children,
+}: {
+  matrices: THREE.Matrix4[];
+  color: string;
+  metalness?: number;
+  emissive?: number;
+  children: ReactNode;
+}) {
+  const ref = useRef<THREE.InstancedMesh>(null);
+  useLayoutEffect(() => {
+    const mesh = ref.current;
+    if (!mesh) return;
+    matrices.forEach((m, i) => mesh.setMatrixAt(i, m));
+    mesh.count = matrices.length;
+    mesh.instanceMatrix.needsUpdate = true;
+  }, [matrices]);
+  return (
+    <instancedMesh ref={ref as Ref<THREE.InstancedMesh>} args={[undefined, undefined, Math.max(1, matrices.length)]} frustumCulled={false}>
+      {children}
+      <meshStandardMaterial color={color} metalness={metalness} roughness={0.5} emissive={color} emissiveIntensity={emissive} envMapIntensity={0.4} />
+    </instancedMesh>
   );
 }
 

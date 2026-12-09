@@ -291,12 +291,14 @@ function Instances({
   color,
   vary,
   transform,
+  doubleSided = false,
 }: {
   items: Placed[];
   geometry: THREE.BufferGeometry;
   color: string;
   vary: number;
   transform: (p: Placed, m: THREE.Matrix4) => void;
+  doubleSided?: boolean;
 }) {
   const ref = useRef<THREE.InstancedMesh>(null);
   useLayoutEffect(() => {
@@ -317,7 +319,7 @@ function Instances({
   }, [items, color, vary, transform]);
   return (
     <instancedMesh ref={ref as Ref<THREE.InstancedMesh>} args={[geometry, undefined, items.length]} frustumCulled={false}>
-      <meshStandardMaterial flatShading roughness={1} envMapIntensity={0.25} />
+      <meshStandardMaterial flatShading roughness={1} envMapIntensity={0.25} side={doubleSided ? THREE.DoubleSide : THREE.FrontSide} />
     </instancedMesh>
   );
 }
@@ -361,7 +363,7 @@ const canelaAt = (p: Placed, m: THREE.Matrix4) => {
 const tuftAt = (p: Placed, m: THREE.Matrix4) => {
   e.set(0, p.rot, 0);
   q.setFromEuler(e);
-  m.compose(v.set(p.x, p.y + 0.18 * p.s, p.z), q, sc.set(p.s, p.s, p.s));
+  m.compose(v.set(p.x, p.y - 0.05, p.z), q, sc.set(p.s * 1.3, p.s, p.s * 1.3));
 };
 
 /** Canela-de-ema: a dark fibrous stem topped by a tuft of spiky leaves. */
@@ -373,6 +375,26 @@ function canelaGeometry(): THREE.BufferGeometry {
   top.translate(0, 1.45, 0);
   const merged = mergeGeometries([stem, top]);
   return merged;
+}
+
+/** A clump of grass: thin blades fanning out and leaning from one root. */
+function tuftGeometry(): THREE.BufferGeometry {
+  const pos: number[] = [];
+  const r = rng(17);
+  for (let k = 0; k < 9; k++) {
+    const a = (k / 9) * Math.PI * 2 + r() * 0.5;
+    const lean = 0.12 + r() * 0.25;
+    const h = 0.45 + r() * 0.35;
+    const w = 0.05;
+    const cx = Math.cos(a);
+    const cz = Math.sin(a);
+    // Base across the blade, tip out and up.
+    pos.push(-cz * w, 0, cx * w, cz * w, 0, -cx * w, cx * lean, h, cz * lean);
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
+  g.computeVertexNormals();
+  return g;
 }
 
 /** Concatenates non-indexed copies of simple geometries. */
@@ -406,7 +428,7 @@ export function Scenery({ track }: { track: Track }) {
       trunk: new THREE.CylinderGeometry(0.1, 0.16, 1, 5),
       crown: new THREE.IcosahedronGeometry(0.5, 0),
       canela: canelaGeometry(),
-      tuft: new THREE.ConeGeometry(0.5, 0.45, 7),
+      tuft: tuftGeometry(),
     }),
     [],
   );
@@ -417,7 +439,7 @@ export function Scenery({ track }: { track: Track }) {
       <Instances items={groups.dryTrees} geometry={geo.crown} color="#7A7A52" vary={0.25} transform={crownAt} />
       <Instances items={groups.riverTrees} geometry={geo.crown} color="#566B47" vary={0.25} transform={crownAt} />
       <Instances items={groups.canela} geometry={geo.canela} color="#3F3A30" vary={0.3} transform={canelaAt} />
-      <Instances items={groups.tufts} geometry={geo.tuft} color="#8C7339" vary={0.35} transform={tuftAt} />
+      <Instances items={groups.tufts} geometry={geo.tuft} color="#9C8146" vary={0.35} transform={tuftAt} doubleSided />
     </group>
   );
 }
