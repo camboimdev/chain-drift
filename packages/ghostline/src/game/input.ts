@@ -2,12 +2,16 @@
  * Keyboard, gamepad and the on-screen gear lever, merged into one Input read
  * each frame. Pedals and steering come from the keys (or a pad); the clutch
  * is Shift, the key is E, and the gear is wherever the mouse left the lever.
+ * Shift + a number is a shortcut for the lever: Shift + 1..6 picks that gear,
+ * Shift + R reverse and Shift + 0 neutral. Holding Shift is the clutch, so a
+ * shortcut shift is always a clutched one.
  */
 
 import type { Gear, Input } from "./car";
 
 const held = new Set<string>();
 let lever: Gear = 0;
+const leverListeners = new Set<(gear: Gear) => void>();
 
 const GAME_KEYS = new Set([
   "KeyW", "KeyA", "KeyS", "KeyD", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Space", "ShiftLeft", "ShiftRight", "KeyE",
@@ -18,9 +22,28 @@ export function setLever(gear: Gear): void {
   lever = gear;
 }
 
+/** Lets the on-screen shifter follow gear changes made from the keyboard. */
+export function onLeverShortcut(listener: (gear: Gear) => void): () => void {
+  leverListeners.add(listener);
+  return () => leverListeners.delete(listener);
+}
+
+/** Shift + key → gear, or null when the key is not a gear shortcut. */
+export function shortcutGear(code: string): Gear | null {
+  const digit = /^(?:Digit|Numpad)([0-6])$/.exec(code);
+  if (digit) return Number(digit[1]) as Gear;
+  return code === "KeyR" ? -1 : null;
+}
+
 function onDown(e: KeyboardEvent) {
   if (GAME_KEYS.has(e.code)) e.preventDefault();
   held.add(e.code);
+  const gear = e.shiftKey ? shortcutGear(e.code) : null;
+  if (gear !== null) {
+    e.preventDefault();
+    lever = gear;
+    leverListeners.forEach((l) => l(gear));
+  }
 }
 
 function onUp(e: KeyboardEvent) {

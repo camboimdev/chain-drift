@@ -84,6 +84,12 @@ export const GATE_LABELS: { gear: Gear; x: number; y: number }[] = GATES.flatMap
   ...(down !== null ? [{ gear: down, x, y: 1 }] : []),
 ]);
 
+/** Where the knob sits with a gear fully in (neutral: the rest position). */
+export function knobFor(gear: Gear): Knob {
+  const gate = GATE_LABELS.find((g) => g.gear === gear);
+  return gate ? { x: gate.x, y: gate.y } : NEUTRAL_KNOB;
+}
+
 export function gearName(g: Gear): string {
   return g === 0 ? "N" : g === -1 ? "R" : String(g);
 }

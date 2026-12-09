@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { Gear } from "../game/car";
-import { setLever } from "../game/input";
-import { COLUMNS, GATE_LABELS, NEUTRAL_KNOB, gearAt, gearName, moveKnob, releaseKnob, type Knob } from "../game/shifter";
+import { onLeverShortcut, setLever } from "../game/input";
+import { COLUMNS, GATE_LABELS, NEUTRAL_KNOB, gearAt, gearName, knobFor, moveKnob, releaseKnob, type Knob } from "../game/shifter";
 
 const COL_PX = 46;
 const HALF_PX = 70;
@@ -28,6 +28,16 @@ export function Shifter({ engaged, grinding }: { engaged: Gear; grinding: boolea
   const dragging = useRef(false);
 
   useEffect(() => setLever(0), []);
+  // Keyboard shortcuts move the knob too, so the lever always shows the gear.
+  useEffect(
+    () =>
+      onLeverShortcut((gear) => {
+        const k = knobFor(gear);
+        live.current = k;
+        setKnob(k);
+      }),
+    [],
+  );
 
   const update = (k: Knob) => {
     live.current = k;
@@ -90,7 +100,7 @@ export function Shifter({ engaged, grinding }: { engaged: Gear; grinding: boolea
           {gearName(engaged)}
         </text>
       </svg>
-      <div className="hud-label shifter-hint">{refused ? "ARRANHANDO · SHIFT = EMBREAGEM" : "ARRASTE · SHIFT = EMBREAGEM"}</div>
+      <div className="hud-label shifter-hint">{refused ? "ARRANHANDO · SHIFT = EMBREAGEM" : "ARRASTE OU SHIFT + 1-6, R, 0"}</div>
     </div>
   );
 }

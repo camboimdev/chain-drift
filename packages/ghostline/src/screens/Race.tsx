@@ -311,7 +311,7 @@ function Hud({ ghost, runId }: { ghost: Ghost; runId: number }) {
 
       <Shifter key={runId} engaged={h.gear} grinding={h.grinding} />
 
-      <div className="hud-keys">W S = acelerar, frear · A D = direção · Shift = embreagem · espaço = freio de mão · mouse = câmbio · E = ligar · M = som · R = recomeçar · Esc = sair</div>
+      <div className="hud-keys">W S = acelerar, frear · A D = direção · Shift = embreagem · espaço = freio de mão · mouse ou Shift + 1-6, R, 0 = câmbio · E = ligar · M = som · R = recomeçar · Esc = sair</div>
     </div>
   );
 }
@@ -332,7 +332,7 @@ export function Race() {
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.code === "KeyR") startRun();
+      if (e.code === "KeyR" && !e.shiftKey) startRun();
       if (e.code === "Escape") go("prerace");
       if (e.code === "KeyM") {
         muted.current = !muted.current;

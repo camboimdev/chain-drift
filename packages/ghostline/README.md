@@ -13,7 +13,8 @@ pnpm --filter @ghostline/app test
 Controls: W throttle, S brake, A D steer, Shift clutch, Space handbrake, E
 starts a stalled engine (clutch in or neutral), M toggles sound, R restarts,
 Esc leaves. The gear lever sits on the right of the race screen: grab it with
-the mouse and drag it through the H. A gamepad can drive (RT throttle, LT
+the mouse and drag it through the H, or hold Shift and press 1-6 for a gear,
+R for reverse and 0 for neutral (Shift is the clutch, so these are clutched shifts). A gamepad can drive (RT throttle, LT
 brake, A handbrake); the clutch and lever stay on Shift and the mouse.
 
 ## How it fits together
