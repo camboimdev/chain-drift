@@ -1,14 +1,20 @@
 /**
- * Car physics: a two-axle ("bicycle") vehicle model with real tyre behaviour.
+ * Car physics: a two-axle ("bicycle") vehicle model with a real drivetrain.
  *
  * - Each axle makes lateral force from its slip angle through a Pacejka-style
- *   curve: grip rises to a peak around 9° of slip and falls off past it, so a
- *   car that is pushed too far slides instead of turning tighter.
- * - Longitudinal and lateral force share one friction circle per axle. Power
- *   on the driven rear axle, braking or the handbrake all eat into the
- *   cornering grip that axle has left: that is what makes oversteer and drift.
- * - Load moves to the front under braking and to the rear under power, so
- *   lifting mid-corner or trail-braking rotates the car.
+ *   curve, inside one friction circle per axle.
+ * - The engine is a spinning mass with a torque curve, a rev limiter and
+ *   internal friction. It reaches the rear wheels through a clutch and a
+ *   six-speed manual gearbox. The clutch is either locked or slipping: drop
+ *   it at idle and the engine stalls.
+ * - The rear wheels spin on their own. Their force comes from combined slip
+ *   (how much faster or slower the tyre turns than the road, plus its slip
+ *   angle), so a bit of wheelspin still corners, while a lot of it, or a
+ *   locked wheel, gives up the side grip and the rear steps out.
+ * - The handbrake is a lever that clamps the rear wheels. Locked rear tyres
+ *   slide against the direction they move, which is what swings the car into
+ *   a drift. With the clutch out and a gear in, it drags the engine down too.
+ * - Load moves to the front under braking and to the rear under power.
  *
  * Deterministic by construction: fixed sub-steps, no randomness. The same
  * inputs replay the same lap, so a server can re-run an input log to check a
@@ -27,7 +33,7 @@ export interface CarSpec {
   name: string;
   /** kg */
   mass: number;
-  /** Peak engine power at the wheels, W. */
+  /** Peak engine power, W. */
   power: number;
   /** Tyre friction coefficient on tarmac. */
   grip: number;
@@ -37,20 +43,30 @@ export interface CarSpec {
   frontWeight: number;
   /** Full steering lock, radians. */
   steer: number;
-  /** Rear grip while the handbrake is pulled, relative to normal. */
+  /** Handbrake clamping force at full pull, as a share of the car's weight. */
   handbrake: number;
   /** Aerodynamic drag, N per (m/s)². Sets top speed with power. */
   drag: number;
 }
 
+/** Lever positions: -1 reverse, 0 neutral, 1..6 forward gears. */
+export type Gear = -1 | 0 | 1 | 2 | 3 | 4 | 5 | 6;
+
 export interface Input {
   throttle: number; // 0..1
   brake: number; // 0..1
   steer: number; // -1 (left) .. 1 (right)
-  handbrake: boolean;
+  /** How hard the handbrake lever is pulled, 0..1. */
+  handbrake: number;
+  /** Clutch pedal, 0 released (engaged) .. 1 floored (disengaged). */
+  clutch: number;
+  /** Where the driver is pushing the gear lever. */
+  gear: Gear;
+  /** Turns the key: restarts a stalled engine with the clutch in or in neutral. */
+  ignition: boolean;
 }
 
-export const NO_INPUT: Input = { throttle: 0, brake: 0, steer: 0, handbrake: false };
+export const NO_INPUT: Input = { throttle: 0, brake: 0, steer: 0, handbrake: 0, clutch: 0, gear: 0, ignition: false };
 
 export interface CarState {
   x: number;
@@ -64,9 +80,22 @@ export interface CarState {
   r: number;
   /** Road-wheel angle actually applied, radians. */
   steer: number;
-  /** Pedals after the driver's foot travel. */
+  /** Pedals and lever after the driver's foot and hand travel. */
   throttle: number;
   brake: number;
+  clutch: number;
+  lever: number;
+  /** Gear actually engaged. Differs from the lever while it grinds. */
+  gear: Gear;
+  /** The lever is pushed into a gear the box refuses (no clutch). */
+  grinding: boolean;
+  /** Engine speed, rad/s. */
+  engine: number;
+  stalled: boolean;
+  /** Clutch plates turning together. */
+  clutchLocked: boolean;
+  /** Rear wheel speed, rad/s. */
+  wheel: number;
   /** Longitudinal acceleration, for weight transfer. */
   ax: number;
   trackIndex: number;
@@ -75,9 +104,8 @@ export interface CarState {
   drift: number;
   /** 0..1: how hard the tyres are sliding (drives marks and sound). */
   skid: number;
-  /** Rear wheels spinning under power. */
   wheelspin: boolean;
-  gear: number;
+  wheelsLocked: boolean;
   rpm: number;
 }
 
@@ -85,14 +113,42 @@ const CG_HEIGHT = 0.45;
 /** Tyres lose a little friction per extra load, which tames weight-transfer spikes. */
 const LOAD_SENSITIVITY = 0.15;
 const WHEELBASE = 2.6;
-/** Pacejka-style lateral curve: peak near 9.6° of slip, ~85% when fully sliding. */
+/** Pacejka-style lateral curve: peak near 9.5° of slip, ~93% when fully sliding. */
 const PAC_B = 14;
 const PAC_C = 1.35;
+const PEAK_SLIP = 0.16;
+/** Slip ratio where a tyre pulls hardest. */
+const KAPPA_PEAK = 0.1;
+/** Same curve shape, normalised so combined slip peaks at 1. */
+const COMBINED_B = Math.tan(Math.PI / (2 * PAC_C));
 /** Below this forward speed slip angles are measured against it, to stay stable at rest. */
 const SLIP_FLOOR = 3;
-const GEAR_TOP = [0, 13, 22, 32, 43, 55, 200];
-const IDLE_RPM = 900;
-const RED_LINE = 7400;
+
+const WHEEL_R = 0.32;
+/** Both rear wheels, axle and diff, kg·m². */
+const WHEEL_INERTIA = 2.2;
+const ENGINE_INERTIA = 0.2;
+export const GEAR_RATIOS: Record<Gear, number> = { [-1]: -3.3, 0: 0, 1: 3.4, 2: 2.15, 3: 1.55, 4: 1.2, 5: 0.98, 6: 0.82 };
+const FINAL_DRIVE = 3.9;
+const DRIVELINE = 0.9;
+/** Torque the clutch holds fully engaged, N·m. More than any engine here makes. */
+const CLUTCH_TORQUE = 650;
+
+const RPM = 60 / (2 * Math.PI);
+export const IDLE_RPM = 850;
+export const RED_LINE = 7400;
+const LIMITER_RPM = 7550;
+const STALL_RPM = 420;
+const MAX_RPM = 9500;
+/** Torque curve as share of peak: [rpm, share]. Peak power lands near 6,500 rpm. */
+const TORQUE_CURVE: [number, number][] = [
+  [0, 0.35],
+  [1000, 0.55],
+  [2500, 0.8],
+  [4500, 1],
+  [6500, 0.93],
+  [7600, 0.8],
+];
 
 function lateralCurve(alpha: number): number {
   return Math.sin(PAC_C * Math.atan(PAC_B * alpha));
@@ -100,6 +156,33 @@ function lateralCurve(alpha: number): number {
 
 function clamp(x: number, lo: number, hi: number): number {
   return x < lo ? lo : x > hi ? hi : x;
+}
+
+function torqueShare(rpm: number): number {
+  for (let i = 1; i < TORQUE_CURVE.length; i++) {
+    const [r1, s1] = TORQUE_CURVE[i];
+    if (rpm <= r1) {
+      const [r0, s0] = TORQUE_CURVE[i - 1];
+      return s0 + ((s1 - s0) * (rpm - r0)) / (r1 - r0);
+    }
+  }
+  return TORQUE_CURVE[TORQUE_CURVE.length - 1][1];
+}
+
+/** Peak engine torque that gives the spec's power at 6,500 rpm. */
+function peakTorque(spec: CarSpec): number {
+  return spec.power / ((6500 / RPM) * torqueShare(6500));
+}
+
+/** Clutch engagement from pedal travel: the bite point sits in the middle of the pedal. */
+export function engagement(pedal: number): number {
+  return clamp((0.8 - pedal) / 0.55, 0, 1);
+}
+
+/** Road speed (m/s) at which a gear reaches the given rpm. */
+export function speedAt(gear: Gear, rpm: number): number {
+  const ratio = GEAR_RATIOS[gear] * FINAL_DRIVE;
+  return ratio === 0 ? Infinity : ((rpm / RPM) * WHEEL_R) / Math.abs(ratio);
 }
 
 export function spawn(track: Track): CarState {
@@ -115,50 +198,72 @@ export function spawn(track: Track): CarState {
     steer: 0,
     throttle: 0,
     brake: 0,
+    clutch: 0,
+    lever: 0,
+    gear: 0,
+    grinding: false,
+    engine: IDLE_RPM / RPM,
+    stalled: false,
+    clutchLocked: false,
+    wheel: 0,
     ax: 0,
     trackIndex: 0,
     offRoad: false,
     drift: 0,
     skid: 0,
     wheelspin: false,
-    gear: 1,
+    wheelsLocked: false,
     rpm: IDLE_RPM,
   };
 }
 
-export function forwardSpeed(s: CarState): number {
-  return s.u;
-}
-
 /**
- * How far the wheels may turn at this speed. Lock narrows as speed rises so a
- * keyboard tap does not throw the car, but opens fully when steering into a
- * slide: catching a drift needs real countersteer.
+ * How far the wheels may turn at this speed. At speed the lock stops a little
+ * past the angle where the front tyres give their most grip, so a full
+ * keyboard press turns the car as hard as it can without washing out. Steering
+ * into a slide opens the full lock: catching a drift needs real countersteer.
  */
-function steerLimit(spec: CarSpec, s: CarState, target: number): number {
-  const narrowed = spec.steer * (0.3 + 0.7 / (1 + Math.max(0, s.u) / 22));
+export function steerLimit(spec: CarSpec, s: CarState, target: number): number {
   const beta = Math.atan2(s.v, Math.max(Math.abs(s.u), 1));
   const counter = Math.abs(beta) > 0.06 && Math.sign(target) === Math.sign(beta);
-  return counter ? spec.steer : narrowed;
+  if (counter) return spec.steer;
+  const u2 = Math.max(s.u * s.u, 1);
+  const grip = Math.atan((WHEELBASE * spec.grip * G) / u2) + PEAK_SLIP * 0.25;
+  return Math.min(spec.steer, grip);
 }
 
 function driverStep(s: CarState, input: Input, spec: CarSpec, dt: number) {
   const target = clamp(input.steer, -1, 1);
   const want = target * steerLimit(spec, s, target);
-  // Hands turn the wheel at a finite rate; letting go returns it quicker.
-  const rate = (target === 0 ? 3.2 : 2.4) * spec.steer;
+  // Hands turn the wheel at a finite rate. Letting go, or flicking it the
+  // other way, is quicker: the wheel self-centres and helps the hands.
+  const reversing = target === 0 || Math.sign(want - s.steer) !== Math.sign(s.steer);
+  const rate = (reversing ? 5 : 2.4) * spec.steer;
   const steer = s.steer + clamp(want - s.steer, -rate * dt, rate * dt);
-  const throttle = s.throttle + clamp(input.throttle - s.throttle, -8 * dt, 5 * dt);
+  const throttle = s.throttle + clamp(input.throttle - s.throttle, -8 * dt, 4 * dt);
   const brake = s.brake + clamp(input.brake - s.brake, -10 * dt, 7 * dt);
-  return { steer, throttle, brake };
+  // A foot floors the clutch quickly and lets it out over a quarter second.
+  const clutch = s.clutch + clamp(input.clutch - s.clutch, -4 * dt, 12 * dt);
+  const lever = s.lever + clamp(input.handbrake - s.lever, -10 * dt, 8 * dt);
+  return { steer, throttle, brake, clutch, lever };
+}
+
+/** The box lets a gear in only with the clutch down; reverse only when nearly stopped. */
+function selectGear(s: CarState, input: Input, clutch: number): Gear {
+  if (input.gear === s.gear || input.gear === 0) return input.gear;
+  const clutchDown = clutch >= 0.75;
+  const reverseOk = input.gear !== -1 || Math.abs(s.u) < 1;
+  return clutchDown && reverseOk ? input.gear : 0;
 }
 
 function integrate(s: CarState, input: Input, spec: CarSpec, dt: number): CarState {
-  const { steer, throttle, brake } = driverStep(s, input, spec, dt);
+  const { steer, throttle, brake, clutch, lever } = driverStep(s, input, spec, dt);
+  const gear = selectGear(s, input, clutch);
   const m = spec.mass;
   const a = WHEELBASE * (1 - spec.frontWeight); // CG to front axle
   const b = WHEELBASE * spec.frontWeight; // CG to rear axle
-  const iz = m * a * b;
+  // Yaw inertia: a little more than two point masses at the axles (engine, seats, fuel).
+  const iz = 1.15 * m * a * b;
 
   // Vertical load, with weight transfer from the last step's acceleration.
   const transfer = (m * s.ax * CG_HEIGHT) / WHEELBASE;
@@ -166,12 +271,10 @@ function integrate(s: CarState, input: Input, spec: CarSpec, dt: number): CarSta
   const fzR = Math.max(0.1 * m * G, m * G * (1 - spec.frontWeight) + transfer);
 
   const surface = s.offRoad ? 0.62 : 1;
-  const muF = spec.grip * surface;
-  const muR = spec.grip * spec.rearGrip * surface * (input.handbrake ? spec.handbrake : 1);
   const nominal = 0.5 * m * G;
   const loadMu = (fz: number) => 1 - LOAD_SENSITIVITY * (fz / nominal - 1);
-  const maxF = muF * loadMu(fzF) * fzF;
-  const maxR = muR * loadMu(fzR) * fzR;
+  const maxF = spec.grip * surface * loadMu(fzF) * fzF;
+  const maxR = spec.grip * spec.rearGrip * surface * loadMu(fzR) * fzR;
 
   // Slip angles.
   const uRef = Math.max(Math.abs(s.u), SLIP_FLOOR);
@@ -179,60 +282,101 @@ function integrate(s: CarState, input: Input, spec: CarSpec, dt: number): CarSta
   const alphaF = Math.atan2(s.v + a * s.r, uRef) - steer * dir;
   const alphaR = Math.atan2(s.v - b * s.r, uRef);
 
-  // Longitudinal demand: rear-wheel drive, front-biased brakes.
-  let fxR = 0;
-  let fxF = 0;
-  if (throttle > 0) {
-    const traction = 0.62 * m * G;
-    fxR += throttle * Math.min(traction, spec.power / Math.max(Math.abs(s.u), 1));
+  // Front axle: free-rolling, brakes with ABS so they stop just short of locking.
+  const pedal = brake * 1.15 * m * G;
+  const fxF = Math.abs(s.u) > 0.3 ? -Math.sign(s.u) * Math.min(pedal * 0.7, maxF * 0.9) : 0;
+  const leftF = Math.sqrt(maxF * maxF - fxF * fxF);
+  const fyF = clamp(-maxF * lateralCurve(alphaF), -leftF, leftF);
+
+  // Engine torque: throttle on the curve, an idle governor, a limiter, friction.
+  let engine = s.engine;
+  let stalled = s.stalled;
+  const rpmNow = engine * RPM;
+  const idleOpen = stalled ? 0 : clamp(((IDLE_RPM * 1.05 - rpmNow) / IDLE_RPM) * 2.5, 0, 0.3);
+  const limiter = rpmNow > LIMITER_RPM;
+  const open = stalled || limiter ? 0 : Math.max(throttle, idleOpen);
+  const friction = engine > 0 ? 14 + 0.035 * engine : 0;
+  const te = open * peakTorque(spec) * torqueShare(rpmNow) - friction;
+
+  // Gearbox and clutch.
+  const ratio = GEAR_RATIOS[gear] * FINAL_DRIVE;
+  const capacity = ratio !== 0 ? CLUTCH_TORQUE * engagement(clutch) : 0;
+  let clutchLocked = s.clutchLocked && ratio !== 0 && gear === s.gear && Math.abs(te) <= capacity;
+  // Torque reaching the rear wheels from the gearbox, and the inertia behind them.
+  let drive: number;
+  let inertia: number;
+  const plateSlip = engine - s.wheel * ratio;
+  if (clutchLocked) {
+    drive = te * ratio * DRIVELINE;
+    inertia = WHEEL_INERTIA + ENGINE_INERTIA * ratio * ratio;
+  } else {
+    const tc = ratio !== 0 ? capacity * Math.sign(plateSlip) : 0;
+    drive = tc * ratio * DRIVELINE;
+    inertia = WHEEL_INERTIA;
+    engine = Math.max(0, engine + ((te - tc) / ENGINE_INERTIA) * dt);
   }
-  if (brake > 0) {
-    if (s.u > 0.4) {
-      // Front-biased brakes with ABS: each axle stops just short of locking.
-      const total = brake * 1.15 * m * G;
-      fxF -= Math.min(total * 0.7, maxF * 0.9);
-      fxR -= Math.min(total * 0.3, maxR * 0.9);
-    } else {
-      // Stopped or rolling back: the brake pedal means reverse.
-      fxR -= brake * 0.3 * m * G;
+
+  // Rear tyres: combined slip from wheel speed against the road and slip angle.
+  const kappa = (s.wheel * WHEEL_R - s.u) / uRef;
+  const nx = kappa / KAPPA_PEAK;
+  const ny = Math.tan(alphaR) / Math.tan(PEAK_SLIP);
+  const sigma = Math.hypot(nx, ny);
+  const total = maxR * Math.sin(PAC_C * Math.atan(COMBINED_B * sigma));
+  const fxR = sigma > 1e-9 ? (total * nx) / sigma : 0;
+  const fyR = sigma > 1e-9 ? (-total * ny) / sigma : 0;
+
+  // Spin the wheels: semi-implicit, so a light wheel on a stiff tyre stays stable.
+  const stiffness = (maxR * PAC_C * COMBINED_B * WHEEL_R) / (uRef * KAPPA_PEAK);
+  const denom = inertia + dt * WHEEL_R * stiffness;
+  let wheel = s.wheel + (dt * (drive - fxR * WHEEL_R)) / denom;
+  // Brake torque on the rear wheels: service brakes (ABS) plus the handbrake.
+  // Brakes slow the wheel and hold it once it stops.
+  const rearBrake = Math.min(pedal * 0.3, maxR * 0.9) * WHEEL_R + lever * spec.handbrake * m * G * WHEEL_R;
+  const brakeStep = (dt * rearBrake) / denom;
+  wheel = Math.abs(wheel) <= brakeStep ? 0 : wheel - Math.sign(wheel) * brakeStep;
+
+  if (clutchLocked) {
+    engine = Math.max(0, wheel * ratio);
+  } else if (ratio !== 0 && capacity >= Math.abs(te)) {
+    // Plates meet: lock them together.
+    const after = engine - wheel * ratio;
+    if (Math.sign(after) !== Math.sign(plateSlip) || Math.abs(after) < 4) {
+      clutchLocked = true;
+      engine = Math.max(0, wheel * ratio);
     }
   }
-  if (input.handbrake && Math.abs(s.u) > 0.2) fxR -= Math.sign(s.u) * maxR * 0.6;
 
-  // Friction circle per axle: longitudinal first, lateral gets what is left.
-  // A spinning or locked axle drops to sliding friction.
-  const share = (fx: number, max: number) => {
-    if (Math.abs(fx) <= max) return { fx, left: Math.sqrt(max * max - fx * fx), sliding: false };
-    const slideFx = Math.sign(fx) * max * 0.82;
-    return { fx: slideFx, left: Math.sqrt(Math.max(0, (max * 0.92) ** 2 - slideFx * slideFx)), sliding: true };
-  };
-  const rear = share(fxR, maxR);
-  const front = share(fxF, maxF);
-  const wheelspin = rear.sliding && fxR > 0;
+  // Stall below a few hundred rpm; the key brings it back with the drive cut.
+  if (!stalled && engine * RPM < STALL_RPM) stalled = true;
+  if (stalled && input.ignition && (ratio === 0 || engagement(clutch) === 0)) {
+    stalled = false;
+    engine = IDLE_RPM / RPM;
+    clutchLocked = false;
+  }
+  engine = Math.min(engine, MAX_RPM / RPM);
 
-  const fyF = clamp(-maxF * lateralCurve(alphaF), -front.left, front.left);
-  const fyR = clamp(-maxR * lateralCurve(alphaR), -rear.left, rear.left);
-
-  // Rolling resistance (much higher on grass and gravel) and drag.
   const roll = (0.015 + (s.offRoad ? 0.11 : 0)) * m * G * Math.tanh(s.u / 1.5);
   const aero = spec.drag * s.u * Math.abs(s.u);
-
   const cos = Math.cos(steer);
   const sin = Math.sin(steer);
-  const fx = rear.fx + front.fx * cos - fyF * sin - roll - aero;
-  const fy = fyR + fyF * cos + front.fx * sin;
-  const mz = a * (fyF * cos + front.fx * sin) - b * fyR;
+  const others = fxF * cos - fyF * sin - roll - aero;
+
+  const fx = fxR + others;
+  const fy = fyR + fyF * cos + fxF * sin;
+  const mz = a * (fyF * cos + fxF * sin) - b * fyR;
 
   const ax = fx / m;
   let u = s.u + (ax + s.v * s.r) * dt;
   let v = s.v + (fy / m - s.u * s.r) * dt;
   let r = s.r + (mz / iz) * dt;
 
-  // Parked: let the car settle instead of creeping on numerical noise.
-  if (throttle === 0 && Math.abs(u) < 0.15 && Math.abs(v) < 0.15 && (brake > 0 || input.handbrake)) {
+  // Held on the brakes: let the car settle instead of creeping on numerical noise.
+  const held = rearBrake / WHEEL_R + pedal * 0.7 > Math.abs(drive / WHEEL_R);
+  if (held && (brake > 0 || lever > 0) && Math.abs(u) < 0.15 && Math.abs(v) < 0.15) {
     u = 0;
     v = 0;
     r *= 0.5;
+    wheel = 0;
   }
 
   const heading = s.heading + r * dt;
@@ -244,18 +388,11 @@ function integrate(s: CarState, input: Input, spec: CarSpec, dt: number): CarSta
   // Feedback for the driver: drift angle, how hard the tyres work, the engine.
   const spd = Math.hypot(u, v);
   const drift = spd > 3 ? Math.atan2(v, Math.abs(u)) : 0;
-  const slideR = Math.max(0, Math.abs(alphaR) - 0.17) * 3;
-  const slideF = Math.max(0, Math.abs(alphaF) - 0.17) * 3;
-  const locked = front.sliding && fxF < 0 ? 0.7 : 0;
-  const skid = spd > 2 ? clamp(Math.max(slideR, slideF * 0.7, wheelspin ? 0.8 : 0, locked), 0, 1) : 0;
-
-  let gear = 1;
-  while (gear < GEAR_TOP.length - 2 && Math.abs(u) > GEAR_TOP[gear]) gear++;
-  const lo = GEAR_TOP[gear - 1] * 0.62;
-  const hi = GEAR_TOP[gear];
-  let rpm = 2400 + clamp((Math.abs(u) - lo) / (hi - lo), 0, 1) * (RED_LINE - 2400);
-  if (wheelspin) rpm = Math.min(RED_LINE, rpm + 1800);
-  if (Math.abs(u) < 1) rpm = IDLE_RPM + throttle * 2500;
+  const wheelspin = kappa > 0.25 && wheel * WHEEL_R - u > 1;
+  const wheelsLocked = wheel === 0 && Math.abs(u) > 1;
+  const slideR = clamp((sigma - 1.3) * 0.6, 0, 1);
+  const slideF = Math.max(0, Math.abs(alphaF) - 0.2) * 3;
+  const skid = spd > 2 || wheelspin ? clamp(Math.max(slideR, slideF * 0.7, wheelspin ? 0.6 : 0), 0, 1) : 0;
 
   return {
     x,
@@ -267,14 +404,22 @@ function integrate(s: CarState, input: Input, spec: CarSpec, dt: number): CarSta
     steer,
     throttle,
     brake,
+    clutch,
+    lever,
+    gear,
+    grinding: input.gear !== gear,
+    engine,
+    stalled,
+    clutchLocked,
+    wheel,
     ax: s.ax + (ax - s.ax) * Math.min(1, 12 * dt),
     trackIndex: s.trackIndex,
     offRoad: s.offRoad,
     drift,
     skid,
     wheelspin,
-    gear,
-    rpm,
+    wheelsLocked,
+    rpm: engine * RPM,
   };
 }
 

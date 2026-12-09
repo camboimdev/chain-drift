@@ -181,9 +181,25 @@ button { font: inherit; color: inherit; }
   .garage-panel { border-left: 0; padding-left: 0; }
 }
 
-.race { cursor: grab; touch-action: none; }
-.race:active { cursor: grabbing; }
-.hud-rpm { width: 160px; height: 6px; margin: 0 0 8px auto; background: rgba(17, 17, 17, 0.15); }
-.hud-rpm > div { height: 6px; background: var(--ink); }
-.hud-rpm > div.redline { background: var(--accent); }
+.hud-tach { position: relative; width: 240px; height: 10px; margin: 0 0 6px auto; background: rgba(17, 17, 17, 0.15); }
+.hud-tach > div { height: 10px; background: var(--ink); }
+.hud-tach > div.redline { background: var(--accent); }
+.hud-tach > i { position: absolute; top: -3px; bottom: -3px; right: 0; background: repeating-linear-gradient(45deg, var(--accent) 0 3px, transparent 3px 6px); opacity: 0.6; }
+.hud-rpm-read { margin-bottom: 4px; }
+.hud-gauges { display: flex; align-items: flex-end; justify-content: flex-end; gap: 18px; }
+.hud-gear { font-family: var(--mono); font-size: 72px; font-weight: 600; line-height: 0.9; padding: 0 10px; border: 2px solid var(--ink); }
+.hud-flag.alert { background: var(--accent); color: #fff; }
+.hud-count-hint { font-family: var(--mono); font-size: 16px; text-align: center; margin-top: 8px; }
+.shifter { position: absolute; right: 40px; top: 50%; transform: translateY(-58%); padding: 14px 14px 10px; background: rgba(243, 241, 236, 0.9); pointer-events: auto; cursor: grab; touch-action: none; user-select: none; }
+.shifter:active { cursor: grabbing; }
+.shifter svg { display: block; overflow: visible; }
+.shifter .gate { stroke: rgba(17, 17, 17, 0.35); stroke-width: 6; stroke-linecap: round; }
+.shifter .gate-label { font-family: var(--mono); font-size: 13px; fill: #3a3934; }
+.shifter .gate-label.on { fill: var(--accent); font-weight: 700; }
+.shifter .stick { stroke: rgba(17, 17, 17, 0.25); stroke-width: 4; }
+.shifter .knob { fill: var(--ink); }
+.shifter .knob-label { font-family: var(--mono); font-size: 12px; font-weight: 700; fill: var(--paper); pointer-events: none; }
+.shifter-hint { margin-top: 8px; text-align: center; font-size: 10px; }
+.shifter.grinding svg { animation: grind 0.06s linear infinite; }
+@keyframes grind { 0% { transform: translate(0, 0); } 50% { transform: translate(1px, -1px); } 100% { transform: translate(-1px, 1px); } }
 .hud-flag.drift { background: var(--ink); color: var(--paper); }

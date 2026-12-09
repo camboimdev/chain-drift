@@ -243,7 +243,7 @@ export function tunedSpec(spec: CarSpec, t: Build["tuning"]): CarSpec {
     grip: spec.grip * (1 + 0.05 * b),
     drag: spec.drag * (1 + 0.3 * b),
     rearGrip: spec.rearGrip * (1 - 0.05 * s),
-    handbrake: spec.handbrake * (1 - 0.25 * s),
+    handbrake: spec.handbrake * (1 + 0.25 * s),
     steer: spec.steer * (1 + 0.06 * s),
   };
 }

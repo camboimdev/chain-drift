@@ -21,9 +21,9 @@ export const TRACK_OF_THE_DAY: TrackDef = {
 export const TRACK_FACTS = { closesIn: "06:12:40", turns: 11, climb: "180 m" };
 
 export const CARS: CarSpec[] = [
-  { id: "mira", name: "Mira GT", mass: 1250, power: 250000, grip: 1.12, rearGrip: 1.1, frontWeight: 0.52, steer: 0.56, handbrake: 0.45, drag: 0.9 },
-  { id: "sora", name: "Sora R", mass: 1160, power: 215000, grip: 1.2, rearGrip: 1.14, frontWeight: 0.55, steer: 0.52, handbrake: 0.5, drag: 0.92 },
-  { id: "ondo", name: "Ondo 4", mass: 1340, power: 295000, grip: 1.06, rearGrip: 1.06, frontWeight: 0.5, steer: 0.6, handbrake: 0.4, drag: 0.86 },
+  { id: "mira", name: "Mira GT", mass: 1250, power: 250000, grip: 1.12, rearGrip: 1.1, frontWeight: 0.52, steer: 0.56, handbrake: 1.1, drag: 0.9 },
+  { id: "sora", name: "Sora R", mass: 1160, power: 215000, grip: 1.2, rearGrip: 1.14, frontWeight: 0.55, steer: 0.52, handbrake: 1.0, drag: 0.92 },
+  { id: "ondo", name: "Ondo 4", mass: 1340, power: 295000, grip: 1.06, rearGrip: 1.06, frontWeight: 0.5, steer: 0.6, handbrake: 1.2, drag: 0.86 },
 ];
 
 /** Bar lengths on the car card, derived from the spec so they cannot drift. */
@@ -33,7 +33,7 @@ export function carBars(c: CarSpec) {
     { label: "Potência", value: c.power / 320000 },
     { label: "Vel. final", value: topSpeed / 75 },
     { label: "Aderência", value: c.grip / 1.3 },
-    { label: "Drift", value: Math.min(1, Math.max(0.05, (1.2 - c.rearGrip) * 3 + (0.6 - c.handbrake) * 1.5)) },
+    { label: "Drift", value: Math.min(1, Math.max(0.05, (1.2 - c.rearGrip) * 3 + (c.handbrake - 0.9) * 1.5)) },
   ];
 }
 

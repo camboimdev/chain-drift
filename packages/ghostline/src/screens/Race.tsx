@@ -2,9 +2,8 @@ import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import { useEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
 import { create } from "zustand";
-import { STEP, NO_INPUT, spawn, stepCar, type CarState } from "../game/car";
+import { RED_LINE, STEP, spawn, stepCar, type CarState, type Gear } from "../game/car";
 import { createCarAudio, type CarAudio } from "../game/audio";
-import { attachOrbit, createOrbit, settleOrbit, type Orbit } from "../game/orbit";
 import { SkidMarks, type SkidMarksHandle } from "../game/SkidMarks";
 import { attachKeyboard, readInput } from "../game/input";
 import { LapClock, formatDelta, formatLap, ghostPose, ghostTimeAt, type Ghost } from "../game/lap";
@@ -13,11 +12,18 @@ import { Ground, Scenery, StudioEnvironment, TrackMesh } from "../game/World";
 import { defaultBuild } from "../data/customization";
 import { drivenSpec, selectedGhost, track, useGame } from "../state/game";
 import { PAPER } from "../theme";
+import { Shifter } from "./Shifter";
 import { TrackLine } from "./TrackLine";
+import { gearName } from "../game/shifter";
 
 const COUNTDOWN = 3;
 const RIVAL_BUILD = defaultBuild();
 const FINISH_HOLD = 1.4;
+const CAM_DISTANCE = 10;
+const CAM_PITCH = 0.18;
+const TACH_MAX = 8000;
+/** The tach bar turns red here: time to shift up. */
+const SHIFT_LIGHT = 6900;
 
 interface Hud {
   phase: "countdown" | "running" | "finished";
@@ -25,7 +31,11 @@ interface Hud {
   time: number;
   delta: number | null;
   speed: number;
-  gear: number;
+  gear: Gear;
+  grinding: boolean;
+  stalled: boolean;
+  handbrake: boolean;
+  wheelsLocked: boolean;
   sector: number;
   splits: number[];
   offRoad: boolean;
@@ -44,7 +54,11 @@ const INITIAL_HUD: Hud = {
   time: 0,
   delta: null,
   speed: 0,
-  gear: 1,
+  gear: 0,
+  grinding: false,
+  stalled: false,
+  handbrake: false,
+  wheelsLocked: false,
   sector: 0,
   splits: [],
   offRoad: false,
@@ -76,7 +90,7 @@ const WHEELS: [number, number][] = [
   [FRONT_AXLE, HALF_TRACK],
 ];
 
-function Sim({ ghost, orbit, audio }: { ghost: Ghost; orbit: Orbit; audio: CarAudio | null }) {
+function Sim({ ghost, audio }: { ghost: Ghost; audio: CarAudio | null }) {
   const { carId, builds, best, ghostChoice, finishRun } = useGame.getState();
   const build = builds[carId];
   const spec = drivenSpec(carId, build);
@@ -126,18 +140,21 @@ function Sim({ ghost, orbit, audio }: { ghost: Ghost; orbit: Orbit; audio: CarAu
     s.wall += dt;
     const running = s.wall >= COUNTDOWN && !s.clock.finished;
 
-    if (running) {
-      s.acc += dt;
-      const input = readInput();
-      while (s.acc >= STEP && !s.clock.finished) {
+    // The engine runs from the start: on the grid the brakes hold the car,
+    // so the driver can find first and set the revs before the lights.
+    s.acc += dt;
+    const input = readInput();
+    while (s.acc >= STEP) {
+      s.acc -= STEP;
+      if (s.clock.finished) {
+        // Let the car roll to a stop after the line.
+        s.car = stepCar(s.car, { ...input, throttle: 0, brake: 0.4, clutch: 1 }, spec, track);
+      } else if (running) {
         s.car = stepCar(s.car, input, spec, track);
         s.clock.tick(s.car);
-        s.acc -= STEP;
-        layRubber(s);
+      } else {
+        s.car = stepCar(s.car, { ...input, brake: 1 }, spec, track);
       }
-    } else if (s.clock.finished) {
-      // Let the car roll to a stop after the line.
-      s.car = stepCar(s.car, { ...NO_INPUT, brake: 0.4 }, spec, track);
       layRubber(s);
     }
 
@@ -150,23 +167,20 @@ function Sim({ ghost, orbit, audio }: { ghost: Ghost; orbit: Orbit; audio: CarAu
     ghostRef.current?.rotation.set(0, -gp.heading, 0);
     if (ghostRef.current) ghostRef.current.visible = s.wall >= COUNTDOWN;
 
-    // Chase camera: trails the car, leans towards where it is sliding, and
-    // the mouse can swing it anywhere around.
-    settleOrbit(orbit, dt);
+    // Chase camera: locked behind the car, leaning towards where it slides.
     const spd = Math.hypot(car.u, car.v);
     const chaseYaw = car.heading + car.drift * 0.55;
     let dy = chaseYaw - s.camYaw;
     dy = Math.atan2(Math.sin(dy), Math.cos(dy));
     s.camYaw += dy * (1 - Math.exp(-4 * dt));
-    const yaw = s.camYaw + orbit.yaw;
-    const dist = orbit.distance + spd * 0.05;
-    const flat = Math.cos(orbit.pitch) * dist;
-    camPos.set(car.x - Math.cos(yaw) * flat, 1.3 + Math.sin(orbit.pitch) * dist + spd * 0.015, car.z - Math.sin(yaw) * flat);
+    const dist = CAM_DISTANCE + spd * 0.05;
+    const flat = Math.cos(CAM_PITCH) * dist;
+    camPos.set(car.x - Math.cos(s.camYaw) * flat, 1.3 + Math.sin(CAM_PITCH) * dist + spd * 0.015, car.z - Math.sin(s.camYaw) * flat);
     camera.position.lerp(camPos, 1 - Math.exp(-7 * dt));
     lookAt.set(car.x + Math.cos(car.heading) * 2, 1.1, car.z + Math.sin(car.heading) * 2);
     camera.lookAt(lookAt);
 
-    audio?.update(s.wall < COUNTDOWN ? 900 + Math.max(0, readInput().throttle) * 3000 : car.rpm, car.throttle, car.skid);
+    audio?.update(car.stalled ? 0 : car.rpm, car.throttle, car.skid, car.grinding);
 
     if (s.clock.finished && !s.reported && s.wall >= COUNTDOWN + s.clock.time + FINISH_HOLD) {
       s.reported = true;
@@ -184,6 +198,10 @@ function Sim({ ghost, orbit, audio }: { ghost: Ghost; orbit: Orbit; audio: CarAu
         delta: running || s.clock.finished ? t - ghostTimeAt(ghost, d) : null,
         speed: kmh,
         gear: car.gear,
+        grinding: car.grinding,
+        stalled: car.stalled,
+        handbrake: car.lever > 0.3,
+        wheelsLocked: car.wheelsLocked,
         sector: s.clock.sectorTimes.length,
         splits: s.clock.sectorTimes,
         offRoad: car.offRoad,
@@ -226,7 +244,7 @@ function SectorChips({ ghost }: { ghost: Ghost }) {
   );
 }
 
-function Hud({ ghost }: { ghost: Ghost }) {
+function Hud({ ghost, runId }: { ghost: Ghost; runId: number }) {
   const h = useHud();
   const [whole, frac] = formatLap(h.time).split(".");
   return (
@@ -251,11 +269,18 @@ function Hud({ ghost }: { ghost: Ghost }) {
       </div>
 
       <div className="hud-speed">
-        <div className="hud-rpm" aria-hidden="true">
-          <div style={{ width: `${Math.min(100, (h.rpm / 7400) * 100)}%` }} className={h.rpm > 6800 ? "redline" : ""} />
+        <div className="hud-tach" aria-hidden="true">
+          <div style={{ width: `${Math.min(100, (h.rpm / TACH_MAX) * 100)}%` }} className={h.rpm > SHIFT_LIGHT ? "redline" : ""} />
+          <i style={{ left: `${(RED_LINE / TACH_MAX) * 100}%` }} />
         </div>
-        <div className="hud-kmh">{Math.round(h.speed)}</div>
-        <div className="hud-label">KM/H · {h.gear}ª</div>
+        <div className="hud-label hud-rpm-read">{h.stalled ? "MOTOR DESLIGADO" : `${Math.round(h.rpm / 100) * 100} RPM`}</div>
+        <div className="hud-gauges">
+          <div className="hud-gear">{gearName(h.gear)}</div>
+          <div>
+            <div className="hud-kmh">{Math.round(h.speed)}</div>
+            <div className="hud-label">KM/H</div>
+          </div>
+        </div>
       </div>
 
       <div className="hud-flags">
@@ -264,14 +289,24 @@ function Hud({ ghost }: { ghost: Ghost }) {
             DRIFT {Math.round(Math.abs(h.drift))}° {h.drift < 0 ? "◀" : "▶"}
           </span>
         )}
+        {h.stalled && <span className="hud-flag alert">MOTOR MORREU · SHIFT + E PARA LIGAR</span>}
+        {h.grinding && <span className="hud-flag alert">ARRANHANDO · PISE NA EMBREAGEM</span>}
+        {h.handbrake && <span className="hud-flag">FREIO DE MÃO{h.wheelsLocked ? " · RODAS TRAVADAS" : ""}</span>}
         {h.wheelspin && <span className="hud-flag">PATINANDO</span>}
         {h.offRoad && <span className="hud-flag">FORA DA PISTA</span>}
       </div>
 
-      {h.phase === "countdown" && <div className="hud-count">{Math.ceil(h.countdown) || "JÁ"}</div>}
+      {h.phase === "countdown" && (
+        <div className="hud-count">
+          {Math.ceil(h.countdown) || "JÁ"}
+          {h.gear === 0 && <div className="hud-count-hint">Segure Shift e engate a 1ª</div>}
+        </div>
+      )}
       {h.phase === "finished" && <div className="hud-count small">{formatLap(h.time)}</div>}
 
-      <div className="hud-keys">W A S D ou setas · espaço = freio de mão · arraste o mouse = câmera · M = som · R = recomeçar · Esc = sair</div>
+      <Shifter key={runId} engaged={h.gear} grinding={h.grinding} />
+
+      <div className="hud-keys">W S = acelerar, frear · A D = direção · Shift = embreagem · espaço = freio de mão · mouse = câmbio · E = ligar · M = som · R = recomeçar · Esc = sair</div>
     </div>
   );
 }
@@ -280,13 +315,10 @@ export function Race() {
   const runId = useGame((s) => s.runId);
   const ghost = useGame((s) => selectedGhost(s));
   const { startRun, go } = useGame.getState();
-  const stage = useRef<HTMLDivElement>(null);
-  const orbit = useMemo(createOrbit, []);
   const [audio, setAudio] = useState<CarAudio | null>(null);
   const muted = useRef(false);
 
   useEffect(() => attachKeyboard(), []);
-  useEffect(() => (stage.current ? attachOrbit(stage.current, orbit) : undefined), [orbit]);
   useEffect(() => {
     const a = createCarAudio();
     setAudio(a);
@@ -307,7 +339,7 @@ export function Race() {
   }, [startRun, go, audio]);
 
   return (
-    <div className="race" ref={stage}>
+    <div className="race">
       <Canvas key={runId} camera={{ fov: 62, near: 0.5, far: 2500 }} dpr={[1, 2]}>
         <color attach="background" args={[PAPER]} />
         <fog attach="fog" args={[PAPER, 120, 900]} />
@@ -317,9 +349,9 @@ export function Race() {
         <Ground />
         <TrackMesh track={track} />
         <Scenery track={track} />
-        <Sim ghost={ghost} orbit={orbit} audio={audio} />
+        <Sim ghost={ghost} audio={audio} />
       </Canvas>
-      <Hud ghost={ghost} />
+      <Hud ghost={ghost} runId={runId} />
     </div>
   );
 }

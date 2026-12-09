@@ -10,9 +10,11 @@ pnpm ghostline        # http://localhost:5173
 pnpm --filter @ghostline/app test
 ```
 
-Controls: W A S D or arrows, Space for the handbrake, drag the mouse to orbit the
-camera (wheel zooms, double-click resets), M toggles sound, R restarts, Esc leaves.
-A standard gamepad works too (RT throttle, LT brake, A handbrake).
+Controls: W throttle, S brake, A D steer, Shift clutch, Space handbrake, E
+starts a stalled engine (clutch in or neutral), M toggles sound, R restarts,
+Esc leaves. The gear lever sits on the right of the race screen: grab it with
+the mouse and drag it through the H. A gamepad can drive (RT throttle, LT
+brake, A handbrake); the clutch and lever stay on Shift and the mouse.
 
 ## How it fits together
 
@@ -20,7 +22,7 @@ A standard gamepad works too (RT throttle, LT brake, A handbrake).
 | --- | --- |
 | `src/game/track.ts` | Closed spline centreline, progress and off-road lookup |
 | `src/game/car.ts` | Tyre-model car physics, fixed 120 Hz step, deterministic |
-| `src/game/orbit.ts` | Mouse orbit for the chase camera, eases back behind the car |
+| `src/game/shifter.ts` | H-pattern gate geometry for the mouse gear lever |
 | `src/game/SkidMarks.tsx` | Ring buffer of rubber marks laid by sliding tyres |
 | `src/game/audio.ts` | Synthesised engine note and tyre squeal (Web Audio) |
 | `src/game/lap.ts` | Lap clock, sector splits, ghost recording and playback |
@@ -41,22 +43,34 @@ the time instead of trusting the browser.
 
 ## Physics
 
-The car is a rear-wheel-drive bicycle model, not an arcade controller:
+The car is a rear-wheel-drive bicycle model with a real drivetrain:
 
-- Each axle's lateral force follows a Pacejka-style slip curve and is capped by
-  a friction circle, so braking or full throttle in a corner steals grip.
-- Weight moves forward under braking and back under power, which is what makes
-  lift-off and power oversteer happen on their own.
-- Past the limit the tyre drops to sliding friction: a slide has to be caught
-  with countersteer and throttle, and the steering opens to full lock when you
-  countersteer.
-- The handbrake locks the rear for a drift entry; held too long it spins you.
-- ABS and a 70/30 brake bias keep straight-line braking stable.
-- Grass has about 60% of the grip of asphalt and drags the car down.
+- The engine is a spinning mass with a torque curve, idle governor, rev
+  limiter and internal friction. It drives the rear wheels through a clutch
+  and a six-speed box (plus reverse).
+- The clutch is locked or slipping. Let it out at idle in gear and the engine
+  stalls; rev it and feed it in to pull away. The box refuses a gear without
+  the clutch down (the lever grinds and stops short), and reverse only goes in
+  when nearly stopped.
+- The rear wheels spin on their own. Their grip comes from combined slip:
+  how much faster or slower the tyre turns than the road, plus its slip angle.
+  A little wheelspin still corners; a lot of it, or a locked wheel, gives up
+  the side grip and the rear steps out.
+- The handbrake is a lever that clamps the rear wheels. Pull it with the
+  clutch in to start a drift; with the clutch out it drags the engine down.
+- The front axle follows a Pacejka-style slip curve. At speed the steering
+  stops near the front tyres' best angle, so a full key press turns hard
+  without washing out; steering into a slide opens the full lock.
+- Weight moves forward under braking and back under power. ABS and a 70/30
+  brake bias keep straight-line braking stable. Grass has about 60% of the grip.
 
-`src/game/car.test.ts` pins the behaviour: 0-100 km/h time, top speed, a steady
-corner that stays gripped, power oversteer, and a handbrake drift that can be
-caught with countersteer.
+`src/game/car.test.ts` pins the behaviour: launch and top speed through the
+gears, refused gears, stalling and restarting, a slipped-clutch pull-away, a
+planted full-lock corner at 110 km/h, power oversteer in second, a handbrake
+drift caught with countersteer, and a handbrake that locks the rear and stalls.
+
+The rival bots drive the same physics and work the clutch and lever with the
+same rules (`Gearbox` in `src/game/bot.ts`).
 
 ## Garage
 

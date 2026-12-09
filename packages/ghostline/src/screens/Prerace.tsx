@@ -89,7 +89,7 @@ export function Prerace() {
           <button className="btn primary start" onClick={startRun}>
             Largar
           </button>
-          <div className="mono muted tiny center">W A S D ou setas · espaço = freio de mão · R = recomeçar</div>
+          <div className="mono muted tiny center">W S = acelerar, frear · A D = direção · Shift = embreagem · espaço = freio de mão · mouse = câmbio</div>
         </section>
       </main>
     </div>

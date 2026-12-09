@@ -1,11 +1,13 @@
 /**
  * Engine and tyre sound, synthesised with Web Audio so nothing is downloaded.
  * The engine is two detuned oscillators through a low-pass filter whose pitch
- * follows the rpm; the tyres are filtered noise whose level follows the slide.
+ * follows the rpm; the tyres are filtered noise whose level follows the slide;
+ * a refused gear is a harsh, high band of the same noise.
  */
 
 export interface CarAudio {
-  update(rpm: number, throttle: number, skid: number): void;
+  /** rpm 0 means the engine is off. */
+  update(rpm: number, throttle: number, skid: number, grinding: boolean): void;
   setMuted(muted: boolean): void;
   stop(): void;
 }
@@ -51,9 +53,29 @@ export function createCarAudio(): CarAudio | null {
   squeal.connect(band).connect(squealGain).connect(master);
   squeal.start();
 
+  const grind = ctx.createBufferSource();
+  grind.buffer = noise;
+  grind.loop = true;
+  const grindBand = ctx.createBiquadFilter();
+  grindBand.type = "bandpass";
+  grindBand.frequency.value = 2600;
+  grindBand.Q.value = 2;
+  const grindGain = ctx.createGain();
+  grindGain.gain.value = 0;
+  // A gear grinding rattles: chop the noise at the gear teeth's rate.
+  const rattle = ctx.createOscillator();
+  rattle.type = "square";
+  rattle.frequency.value = 38;
+  const rattleDepth = ctx.createGain();
+  rattleDepth.gain.value = 0;
+  rattle.connect(rattleDepth).connect(grindGain.gain);
+  grind.connect(grindBand).connect(grindGain).connect(master);
+  grind.start();
+  rattle.start();
+
   let muted = false;
   return {
-    update(rpm, throttle, skid) {
+    update(rpm, throttle, skid, grinding) {
       if (ctx.state === "suspended") void ctx.resume();
       const t = ctx.currentTime;
       // Four cylinders fire twice per revolution.
@@ -61,7 +83,9 @@ export function createCarAudio(): CarAudio | null {
       low.frequency.setTargetAtTime(f, t, 0.03);
       high.frequency.setTargetAtTime(f * 2.01, t, 0.03);
       filter.frequency.setTargetAtTime(300 + throttle * 1800 + rpm * 0.12, t, 0.05);
-      engineGain.gain.setTargetAtTime(0.25 + throttle * 0.5, t, 0.05);
+      engineGain.gain.setTargetAtTime(rpm < 100 ? 0 : 0.25 + throttle * 0.5, t, rpm < 100 ? 0.15 : 0.05);
+      grindGain.gain.setTargetAtTime(grinding ? 0.35 : 0, t, 0.02);
+      rattleDepth.gain.setTargetAtTime(grinding ? 0.3 : 0, t, 0.02);
       band.frequency.setTargetAtTime(900 + skid * 500, t, 0.05);
       squealGain.gain.setTargetAtTime(skid * skid * 0.9, t, 0.04);
     },
