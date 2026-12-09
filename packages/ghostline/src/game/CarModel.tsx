@@ -129,7 +129,7 @@ function Wheel({ look, side, ghost, ghostMat, spinRef }: { look: WheelLook; side
   }, [look.style, look.rim]);
   const tyreMat = useDisposable(() => new THREE.MeshStandardMaterial({ color: "#1C1C1C", roughness: 0.88 }), []);
   const rimMat = useDisposable(
-    () => new THREE.MeshPhysicalMaterial({ color: look.color, ...(look.color === "#D9D9D9" ? finishProps("chrome") : { roughness: 0.32, metalness: 0.55, clearcoat: 0.6 }) }),
+    () => new THREE.MeshPhysicalMaterial({ color: look.color, side: THREE.DoubleSide, ...(look.color === "#D9D9D9" ? finishProps("chrome") : { roughness: 0.32, metalness: 0.55, clearcoat: 0.6 }) }),
     [look.color],
   );
   const darkMat = useDisposable(() => new THREE.MeshStandardMaterial({ color: "#2A2A2A", roughness: 0.6, metalness: 0.4 }), []);

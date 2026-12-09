@@ -358,7 +358,8 @@ export function tyreGeometry(radius: number, rim: number, width: number): THREE.
     [rim + (radius - rim) * 0.35, -w],
     [rim + 0.005, -w * 0.82],
   ];
-  return lathe(pts, 40);
+  // Lathe faces point outward when the profile climbs the axis.
+  return lathe(pts.reverse(), 40);
 }
 
 /** Rim barrel with a lip; `dish` sets how far the face sits behind the lip. */
