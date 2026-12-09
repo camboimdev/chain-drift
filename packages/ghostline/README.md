@@ -29,7 +29,9 @@ brake, A handbrake); the clutch and lever stay on Shift and the mouse.
 | `src/game/audio.ts` | Synthesised engine note and tyre squeal (Web Audio) |
 | `src/game/lap.ts` | Lap clock, sector splits, ghost recording and playback |
 | `src/game/bot.ts` | Line-following driver that produces the rival ghosts |
-| `src/game/World.tsx` | Road, kerbs, start gantry, bridge, chevron boards and studio lighting |
+| `src/game/World.tsx` | Highway surface and markings, guardrails, bridge barriers, studs, start sign, studio lighting |
+| `src/game/Roadside.tsx` | Warning and speed signs, chevron boards, kilometre posts, utility poles and wires |
+| `src/game/roadGeometry.ts` | Strips and profiles along the centreline, bend radii, sample runs |
 | `src/game/Landscape.tsx` | Terrain mesh, river, campo rupestre scenery, sky and horizon ridges |
 | `src/game/carShape.ts` | Silhouette numbers for each car: plan, shoulder line, sections, cabin |
 | `src/game/carGeometry.ts` | Lofted body and cabin, decal skins, turned tyres and rims, kit shapes |
@@ -53,8 +55,10 @@ the time instead of trusting the browser.
 About 2.3 km on top of a plateau, 18 m between the lowest and highest point.
 In order: the start straight, a fast kink and a long sweeper down to the
 river, a bridge at the lowest point, four esses climbing to a tight hairpin
-at the top (red chevron boards), a blind crest, then the descent and a long
-loop back to the line. Around it the ground falls away into a valley, so the
+at the top (yellow chevron boards), a blind crest, then the descent and a long
+loop back to the line. It is dressed as a two-lane country highway:
+paved shoulders, a yellow centre line that turns double solid near bends,
+guardrails, road signs and a line of utility poles. Around it the ground falls away into a valley, so the
 ridges on the horizon stay in view. The scenery is the local campo rupestre:
 tilted quartzite outcrops, golden grass, cerrado trees, canela-de-ema and a
 gallery forest along the river.
