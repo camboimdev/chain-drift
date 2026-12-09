@@ -190,16 +190,12 @@ button { font: inherit; color: inherit; }
 .hud-gear { font-family: var(--mono); font-size: 72px; font-weight: 600; line-height: 0.9; padding: 0 10px; border: 2px solid var(--ink); }
 .hud-flag.alert { background: var(--accent); color: #fff; }
 .hud-count-hint { font-family: var(--mono); font-size: 16px; text-align: center; margin-top: 8px; }
-.shifter { position: absolute; right: 40px; top: 50%; transform: translateY(-58%); padding: 14px 14px 10px; background: rgba(243, 241, 236, 0.9); pointer-events: auto; cursor: grab; touch-action: none; user-select: none; }
+.shifter { position: absolute; right: 24px; top: 50%; width: 290px; height: 360px; transform: translateY(-48%); pointer-events: auto; cursor: grab; touch-action: none; user-select: none; }
 .shifter:active { cursor: grabbing; }
-.shifter svg { display: block; overflow: visible; }
-.shifter .gate { stroke: rgba(17, 17, 17, 0.35); stroke-width: 6; stroke-linecap: round; }
-.shifter .gate-label { font-family: var(--mono); font-size: 13px; fill: #3a3934; }
-.shifter .gate-label.on { fill: var(--accent); font-weight: 700; }
-.shifter .stick { stroke: rgba(17, 17, 17, 0.25); stroke-width: 4; }
-.shifter .knob { fill: var(--ink); }
-.shifter .knob-label { font-family: var(--mono); font-size: 12px; font-weight: 700; fill: var(--paper); pointer-events: none; }
-.shifter-hint { margin-top: 8px; text-align: center; font-size: 10px; }
-.shifter.grinding svg { animation: grind 0.06s linear infinite; }
+/* The flat HUD card the 3D lever stands up out of. */
+.shifter-card { position: absolute; left: 22px; right: 22px; bottom: 0; height: 190px; background: rgba(243, 241, 236, 0.9); }
+.shifter-3d { position: absolute !important; inset: 0; pointer-events: none; }
+.shifter-hint { position: absolute; left: 0; right: 0; bottom: 6px; text-align: center; font-size: 10px; }
+.shifter.grinding .shifter-3d { animation: grind 0.06s linear infinite; }
 @keyframes grind { 0% { transform: translate(0, 0); } 50% { transform: translate(1px, -1px); } 100% { transform: translate(-1px, 1px); } }
 .hud-flag.drift { background: var(--ink); color: var(--paper); }

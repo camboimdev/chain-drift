@@ -12,8 +12,10 @@ pnpm --filter @ghostline/app test
 
 Controls: W throttle, S brake, A D steer, Shift clutch, Space handbrake, E
 starts a stalled engine (clutch in or neutral), M toggles sound, R restarts,
-Esc leaves. The gear lever sits on the right of the race screen: grab it with
-the mouse and drag it through the H, or hold Shift and press 1-6 for a gear,
+Esc leaves. The gear lever sits on the right of the race screen as a 3D lever
+standing out of the HUD: grab it with the mouse and drag it through the H. The
+gate is forgiving (the hand need not follow the slot, diagonal sweeps work) and
+the lever sways on a spring, overshoots a quick flick and knocks into gear. Or hold Shift and press 1-6 for a gear,
 R for reverse and 0 for neutral (Shift is the clutch, so these are clutched shifts). A gamepad can drive (RT throttle, LT
 brake, A handbrake); the clutch and lever stay on Shift and the mouse.
 
@@ -24,7 +26,7 @@ brake, A handbrake); the clutch and lever stay on Shift and the mouse.
 | `src/game/track.ts` | Closed spline centreline (evenly resampled) with road heights, progress and off-road lookup |
 | `src/game/terrain.ts` | One height function for road and ground, shared by physics and rendering |
 | `src/game/car.ts` | Tyre-model car physics, fixed 120 Hz step, deterministic |
-| `src/game/shifter.ts` | H-pattern gate geometry for the mouse gear lever |
+| `src/game/shifter.ts` | H-pattern gate for the mouse lever: a free hand and the knob it drags through the gate |
 | `src/game/SkidMarks.tsx` | Ring buffer of rubber marks laid by sliding tyres |
 | `src/game/audio.ts` | Synthesised engine note and tyre squeal (Web Audio) |
 | `src/game/lap.ts` | Lap clock, sector splits, ghost recording and playback |

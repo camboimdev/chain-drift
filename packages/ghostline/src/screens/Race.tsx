@@ -331,7 +331,7 @@ function Hud({ ghost, runId }: { ghost: Ghost; runId: number }) {
       )}
       {h.phase === "finished" && <div className="hud-count small">{formatLap(h.time)}</div>}
 
-      <Shifter key={runId} engaged={h.gear} grinding={h.grinding} />
+      <Shifter key={runId} engaged={h.gear} grinding={h.grinding} rpm={h.rpm} />
 
       <div className="hud-keys">W S = acelerar, frear · A D = direção · Shift = embreagem · espaço = freio de mão · mouse ou Shift + 1-6, R, 0 = câmbio · E = ligar · M = som · R = recomeçar · Esc = sair</div>
     </div>
