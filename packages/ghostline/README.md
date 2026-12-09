@@ -28,7 +28,10 @@ brake, A handbrake); the clutch and lever stay on Shift and the mouse.
 | `src/game/lap.ts` | Lap clock, sector splits, ghost recording and playback |
 | `src/game/bot.ts` | Line-following driver that produces the rival ghosts |
 | `src/game/World.tsx` | Three.js track, scenery and studio lighting |
-| `src/game/CarModel.tsx` | Car built from simple solids, driven entirely by a build |
+| `src/game/carShape.ts` | Silhouette numbers for each car: plan, shoulder line, sections, cabin |
+| `src/game/carGeometry.ts` | Lofted body and cabin, decal skins, turned tyres and rims, kit shapes |
+| `src/game/carArt.ts` | Paint art and lights on canvases, including the Ghostline signature line |
+| `src/game/CarModel.tsx` | Assembles a car from its shape and build; steers, spins and rides on motion |
 | `src/game/suspension.ts` | Steering wheels, wheel spin and body pitch, roll and heave on springs |
 | `src/data/customization.ts` | Every customisation option, the eight niche presets, tuning |
 | `src/screens/*` | Home, garage, pre-race, race (HUD) and result screens |

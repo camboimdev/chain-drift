@@ -30,7 +30,7 @@ const VIEWS = [
 
 /* ---------- 3D turntable ---------- */
 
-function Turntable({ build, view }: { build: Build; view: { angle: number; zoom: number; spin: number } }) {
+function Turntable({ build, carId, view }: { build: Build; carId: string; view: { angle: number; zoom: number; spin: number } }) {
   const group = useRef<THREE.Group>(null);
   useFrame((state, dt) => {
     const g = group.current;
@@ -44,12 +44,12 @@ function Turntable({ build, view }: { build: Build; view: { angle: number; zoom:
   });
   return (
     <group ref={group}>
-      <CarModel build={build} />
+      <CarModel build={build} carId={carId} />
     </group>
   );
 }
 
-function GarageViewport({ build }: { build: Build }) {
+function GarageViewport({ build, carId }: { build: Build; carId: string }) {
   const [view, setView] = useState({ angle: VIEWS[0].angle, zoom: 7, spin: 0 });
   const drag = useRef<{ x: number; spin: number } | null>(null);
 
@@ -77,7 +77,7 @@ function GarageViewport({ build }: { build: Build }) {
           <circleGeometry args={[4.2, 64]} />
           <meshStandardMaterial color={PAPER} roughness={0.95} />
         </mesh>
-        <Turntable build={build} view={view} />
+        <Turntable build={build} carId={carId} view={view} />
       </Canvas>
       <div className="garage-views">
         {VIEWS.map((v) => (
@@ -243,7 +243,7 @@ export function Garage() {
               </button>
             ))}
           </div>
-          <GarageViewport build={build} />
+          <GarageViewport build={build} carId={carId} />
           <div className="row">
             <div className="serif garage-name">
               {car.name} <em>{activeNiche ? `“${activeNiche.name}”` : "“Única”"}</em>

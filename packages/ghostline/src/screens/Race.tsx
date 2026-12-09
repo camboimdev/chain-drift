@@ -19,6 +19,8 @@ import { gearName } from "../game/shifter";
 
 const COUNTDOWN = 3;
 const RIVAL_BUILD = defaultBuild();
+/** Rival ghosts are driven in the first car (see rivalGhosts). */
+const RIVAL_CAR = "mira";
 const FINISH_HOLD = 1.4;
 const CAM_DISTANCE = 10;
 const CAM_PITCH = 0.18;
@@ -221,8 +223,8 @@ function Sim({ ghost, audio }: { ghost: Ghost; audio: CarAudio | null }) {
   return (
     <>
       <SkidMarks ref={marks} />
-      <CarModel build={build} innerRef={carRef} motion={motion} />
-      <CarModel build={ghostIsMine ? build : RIVAL_BUILD} ghost ghostColor={ghostIsMine ? build.trail : undefined} innerRef={ghostRef} />
+      <CarModel build={build} carId={carId} innerRef={carRef} motion={motion} />
+      <CarModel build={ghostIsMine ? build : RIVAL_BUILD} carId={ghostIsMine ? carId : RIVAL_CAR} ghost ghostColor={ghostIsMine ? build.trail : undefined} innerRef={ghostRef} />
     </>
   );
 }
