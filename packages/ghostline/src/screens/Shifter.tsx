@@ -25,6 +25,8 @@ const BOOT_H = 0.42;
 
 /** Knob coordinates to the point where the rod passes through the plate. */
 const plateAt = (k: Knob) => new THREE.Vector2((k.x - (COLUMNS - 1) / 2) * COL_M, k.y * HALF_M);
+/** The pivot sits under the neutral rest, so the lever stands upright when let go. */
+const REST_X = plateAt(NEUTRAL_LEVER.knob).x;
 
 /** Spring that carries the lever to where the gate puts it: lively, a little underdamped. */
 const OMEGA = 26;
@@ -179,7 +181,7 @@ function LeverModel({ feel, engaged }: { feel: MutableRefObject<Feel>; engaged: 
     const jx = Math.sin(m.t * 91) * buzz;
     const jz = Math.cos(m.t * 113) * buzz;
 
-    dir.set(m.pos.x + jx, PIVOT_DEPTH, m.pos.y + jz).normalize();
+    dir.set(m.pos.x - REST_X + jx, PIVOT_DEPTH, m.pos.y + jz).normalize();
     rod.current?.quaternion.setFromUnitVectors(up, dir);
 
     // The boot bends with the rod: its top follows, its base stays on the plate.
@@ -206,10 +208,10 @@ function LeverModel({ feel, engaged }: { feel: MutableRefObject<Feel>; engaged: 
         <planeGeometry args={[PLATE_W, PLATE_D]} />
         <meshStandardMaterial map={plateMap} metalness={0.5} roughness={0.5} />
       </mesh>
-      <mesh ref={boot} geometry={bootGeo} position={[0, 0, 0]}>
+      <mesh ref={boot} geometry={bootGeo} position={[REST_X, 0, 0]}>
         <meshStandardMaterial color="#1A1A1B" roughness={0.75} side={THREE.DoubleSide} />
       </mesh>
-      <group position={[0, -PIVOT_DEPTH, 0]}>
+      <group position={[REST_X, -PIVOT_DEPTH, 0]}>
         <group ref={rod}>
           {/* Only the part above the plate is drawn; the boot hides where it goes through. */}
           <mesh position={[0, (ROD + PIVOT_DEPTH) / 2, 0]}>
@@ -242,7 +244,7 @@ function LeverModel({ feel, engaged }: { feel: MutableRefObject<Feel>; engaged: 
 
 /**
  * The gear lever, on the right of the race screen: a 3D lever that stands up
- * out of the HUD card. Grab it anywhere around it and drag through the H.
+ * out of the race screen. Grab it anywhere around it and drag through the H.
  * The hand does not need to follow the slot (see `moveHand`); the lever sways
  * on a spring, overshoots a quick flick and knocks as a gear goes in. It stays
  * in gear when let go and springs back to the middle in neutral. Pushed into
@@ -306,8 +308,7 @@ export function Shifter({ engaged, grinding, rpm }: { engaged: Gear; grinding: b
       aria-label="Câmbio"
       aria-valuetext={gearName(engaged)}
     >
-      <div className="shifter-card" />
-      <Canvas className="shifter-3d" camera={{ position: [1.3, 3.5, 4.3], fov: 30 }} dpr={[1, 2]} gl={{ alpha: true }} onCreated={({ camera }) => camera.lookAt(0, 0.45, 0)}>
+      <Canvas className="shifter-3d" camera={{ position: [0, 3.7, 4.3], fov: 30 }} dpr={[1, 2]} gl={{ alpha: true }} onCreated={({ camera }) => camera.lookAt(0, 0.45, 0)}>
         <hemisphereLight args={["#F4F1EA", "#3A342A", 0.9]} />
         <directionalLight position={[3, 6, 4]} intensity={1.6} />
         <StudioEnvironment />

@@ -192,10 +192,8 @@ button { font: inherit; color: inherit; }
 .hud-count-hint { font-family: var(--mono); font-size: 16px; text-align: center; margin-top: 8px; }
 .shifter { position: absolute; right: 24px; top: 50%; width: 290px; height: 360px; transform: translateY(-48%); pointer-events: auto; cursor: grab; touch-action: none; user-select: none; }
 .shifter:active { cursor: grabbing; }
-/* The flat HUD card the 3D lever stands up out of. */
-.shifter-card { position: absolute; left: 22px; right: 22px; bottom: 0; height: 190px; background: rgba(243, 241, 236, 0.9); }
 .shifter-3d { position: absolute !important; inset: 0; pointer-events: none; }
-.shifter-hint { position: absolute; left: 0; right: 0; bottom: 6px; text-align: center; font-size: 10px; }
+.shifter-hint { position: absolute; left: 0; right: 0; bottom: 30px; text-align: center; font-size: 10px; color: var(--ink); text-shadow: 0 0 4px rgba(243, 241, 236, 0.9), 0 0 8px rgba(243, 241, 236, 0.7); }
 .shifter.grinding .shifter-3d { animation: grind 0.06s linear infinite; }
 @keyframes grind { 0% { transform: translate(0, 0); } 50% { transform: translate(1px, -1px); } 100% { transform: translate(-1px, 1px); } }
 .hud-flag.drift { background: var(--ink); color: var(--paper); }
