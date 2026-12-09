@@ -21,14 +21,16 @@ brake, A handbrake); the clutch and lever stay on Shift and the mouse.
 
 | Path | Role |
 | --- | --- |
-| `src/game/track.ts` | Closed spline centreline, progress and off-road lookup |
+| `src/game/track.ts` | Closed spline centreline (evenly resampled) with road heights, progress and off-road lookup |
+| `src/game/terrain.ts` | One height function for road and ground, shared by physics and rendering |
 | `src/game/car.ts` | Tyre-model car physics, fixed 120 Hz step, deterministic |
 | `src/game/shifter.ts` | H-pattern gate geometry for the mouse gear lever |
 | `src/game/SkidMarks.tsx` | Ring buffer of rubber marks laid by sliding tyres |
 | `src/game/audio.ts` | Synthesised engine note and tyre squeal (Web Audio) |
 | `src/game/lap.ts` | Lap clock, sector splits, ghost recording and playback |
 | `src/game/bot.ts` | Line-following driver that produces the rival ghosts |
-| `src/game/World.tsx` | Three.js track, scenery and studio lighting |
+| `src/game/World.tsx` | Road, kerbs, start gantry, bridge, chevron boards and studio lighting |
+| `src/game/Landscape.tsx` | Terrain mesh, river, campo rupestre scenery, sky and horizon ridges |
 | `src/game/carShape.ts` | Silhouette numbers for each car: plan, shoulder line, sections, cabin |
 | `src/game/carGeometry.ts` | Lofted body and cabin, decal skins, turned tyres and rims, kit shapes |
 | `src/game/carArt.ts` | Paint art and lights on canvases, including the Ghostline signature line |
@@ -45,6 +47,21 @@ delta are real.
 Determinism is deliberate: the same inputs always produce the same lap. When
 laps are worth something, a server can re-run a submitted input log and check
 the time instead of trusting the browser.
+
+## Track of the day: Serra do Cipó
+
+About 2.3 km on top of a plateau, 18 m between the lowest and highest point.
+In order: the start straight, a fast kink and a long sweeper down to the
+river, a bridge at the lowest point, four esses climbing to a tight hairpin
+at the top (red chevron boards), a blind crest, then the descent and a long
+loop back to the line. Around it the ground falls away into a valley, so the
+ridges on the horizon stay in view. The scenery is the local campo rupestre:
+tilted quartzite outcrops, golden grass, cerrado trees, canela-de-ema and a
+gallery forest along the river.
+
+Road and ground come from one height function (`terrain.ts`), so the car
+sits on exactly what is drawn. Slopes act on the car: uphill slows it,
+downhill pushes it, and a parked car rolls down a grade.
 
 ## Physics
 

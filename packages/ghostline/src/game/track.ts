@@ -2,8 +2,9 @@
  * A closed track built from a few control points.
  *
  * The centreline is a closed Catmull-Rom spline sampled into a dense polyline.
- * Everything else (progress, sectors, off-road, ghost deltas) is measured
- * against that polyline, so physics and rendering agree on one shape.
+ * Everything else (progress, sectors, off-road, ghost deltas, the height of
+ * the road) is measured against that polyline, so physics and rendering agree
+ * on one shape.
  */
 
 export interface Vec2 {
@@ -11,12 +12,19 @@ export interface Vec2 {
   z: number;
 }
 
+export interface TrackPoint extends Vec2 {
+  /** Road height in metres. Omitted means flat at 0. */
+  y?: number;
+}
+
 export interface TrackDef {
   id: number;
   name: string;
   /** Control points in metres, in driving order. */
-  points: Vec2[];
+  points: TrackPoint[];
   halfWidth: number;
+  /** A river crossing the scenery, upstream first. The road bridges it. */
+  river?: Vec2[];
 }
 
 export interface Track {
@@ -25,6 +33,8 @@ export interface Track {
   samples: Vec2[];
   /** Unit tangent at each sample. */
   tangents: Vec2[];
+  /** Road height at each sample, metres. The road is flat across. */
+  heights: number[];
   /** Distance from the start line to each sample, in metres. */
   dist: number[];
   length: number;
@@ -35,33 +45,50 @@ export interface Track {
 
 const SAMPLES = 2400;
 
-function catmullRom(p0: Vec2, p1: Vec2, p2: Vec2, p3: Vec2, t: number): Vec2 {
+function catmullRom(p0: TrackPoint, p1: TrackPoint, p2: TrackPoint, p3: TrackPoint, t: number) {
   const t2 = t * t;
   const t3 = t2 * t;
   const f = (a: number, b: number, c: number, d: number) =>
     0.5 * (2 * b + (-a + c) * t + (2 * a - 5 * b + 4 * c - d) * t2 + (-a + 3 * b - 3 * c + d) * t3);
-  return { x: f(p0.x, p1.x, p2.x, p3.x), z: f(p0.z, p1.z, p2.z, p3.z) };
+  return {
+    x: f(p0.x, p1.x, p2.x, p3.x),
+    z: f(p0.z, p1.z, p2.z, p3.z),
+    y: f(p0.y ?? 0, p1.y ?? 0, p2.y ?? 0, p3.y ?? 0),
+  };
 }
 
 export function buildTrack(def: TrackDef): Track {
   const pts = def.points;
   const n = pts.length;
-  const raw: Vec2[] = [];
-  const perSeg = Math.ceil(SAMPLES / n);
+  // Sample the spline densely, then resample at even spacing, so that a
+  // number of samples means the same distance everywhere on the track.
+  const dense: { x: number; z: number; y: number }[] = [];
+  const perSeg = Math.ceil((SAMPLES * 8) / n);
   for (let i = 0; i < n; i++) {
     const p0 = pts[(i - 1 + n) % n];
     const p1 = pts[i];
     const p2 = pts[(i + 1) % n];
     const p3 = pts[(i + 2) % n];
-    for (let s = 0; s < perSeg; s++) raw.push(catmullRom(p0, p1, p2, p3, s / perSeg));
+    for (let s = 0; s < perSeg; s++) dense.push(catmullRom(p0, p1, p2, p3, s / perSeg));
   }
+  dense.push(dense[0]);
+  const run: number[] = [0];
+  for (let i = 1; i < dense.length; i++) run.push(run[i - 1] + Math.hypot(dense[i].x - dense[i - 1].x, dense[i].z - dense[i - 1].z));
+  const length = run[run.length - 1];
 
-  const dist: number[] = [0];
-  for (let i = 1; i < raw.length; i++) {
-    dist.push(dist[i - 1] + Math.hypot(raw[i].x - raw[i - 1].x, raw[i].z - raw[i - 1].z));
+  const raw: Vec2[] = [];
+  const heights: number[] = [];
+  const dist: number[] = [];
+  for (let k = 0, j = 0; k < SAMPLES; k++) {
+    const d = (k / SAMPLES) * length;
+    while (run[j + 1] < d) j++;
+    const f = (d - run[j]) / (run[j + 1] - run[j] || 1);
+    const a = dense[j];
+    const b = dense[j + 1];
+    raw.push({ x: a.x + (b.x - a.x) * f, z: a.z + (b.z - a.z) * f });
+    heights.push(a.y + (b.y - a.y) * f);
+    dist.push(d);
   }
-  const last = raw[raw.length - 1];
-  const length = dist[dist.length - 1] + Math.hypot(raw[0].x - last.x, raw[0].z - last.z);
 
   const tangents = raw.map((_, i) => {
     const a = raw[(i - 1 + raw.length) % raw.length];
@@ -74,7 +101,7 @@ export function buildTrack(def: TrackDef): Track {
   const s2 = dist.findIndex((d) => d >= third);
   const s3 = dist.findIndex((d) => d >= 2 * third);
 
-  return { def, samples: raw, tangents, dist, length, halfWidth: def.halfWidth, sectorStarts: [s2, s3] };
+  return { def, samples: raw, tangents, heights, dist, length, halfWidth: def.halfWidth, sectorStarts: [s2, s3] };
 }
 
 export interface TrackHit {

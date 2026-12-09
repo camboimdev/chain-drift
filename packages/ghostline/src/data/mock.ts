@@ -5,20 +5,34 @@
 import type { CarSpec } from "../game/car";
 import type { TrackDef } from "../game/track";
 
-/** Points traced from the track drawing in the design, scaled to metres. */
-const OUTLINE: [number, number][] = [
-  [80, 250], [60, 170], [110, 110], [190, 100], [290, 70], [380, 70], [470, 55], [560, 75],
-  [615, 130], [620, 210], [560, 265], [470, 255], [380, 225], [300, 250], [200, 290], [120, 285],
+/**
+ * Serra do Cipó, laid out on top of the plateau. In driving order:
+ * the start straight, a fast kink and a long sweeper down to the river,
+ * the bridge at the lowest point, four esses climbing to a tight hairpin
+ * at the top, a blind crest, then the descent and a long loop to the line.
+ * x, z and y (height) in metres.
+ */
+const OUTLINE: [number, number, number][] = [
+  [-250, 200, 0], [-50, 205, 0], [120, 190, -1], [260, 130, -4], [335, 20, -7], [330, -90, -8],
+  [260, -170, -6], [160, -150, -3], [90, -215, 0], [10, -165, 3], [-60, -235, 6], [-160, -268, 8],
+  [-222, -262, 9], [-240, -224, 9], [-208, -192, 9], [-150, -160, 8.5], [-95, -80, 10], [-120, 15, 5],
+  [-220, 60, 2], [-310, 90, 0.5], [-370, 140, 0], [-350, 195, 0],
+];
+
+/** Rio Cipó: rises in a pond inside the loop, runs under the bridge and off the edge of the plateau. */
+const RIVER: [number, number][] = [
+  [150, 50], [240, 5], [335, -35], [450, -50], [600, 0], [780, 60], [1000, 100],
 ];
 
 export const TRACK_OF_THE_DAY: TrackDef = {
-  id: 214,
+  id: 215,
   name: "Serra do Cipó",
-  points: OUTLINE.map(([x, y]) => ({ x: (x - 350) * 1.5, z: (y - 170) * 1.5 })),
+  points: OUTLINE.map(([x, z, y]) => ({ x, z, y })),
   halfWidth: 8,
+  river: RIVER.map(([x, z]) => ({ x, z })),
 };
 
-export const TRACK_FACTS = { closesIn: "06:12:40", turns: 11, climb: "180 m" };
+export const TRACK_FACTS = { closesIn: "06:12:40", turns: 12, climb: "18 m" };
 
 export const CARS: CarSpec[] = [
   { id: "mira", name: "Mira GT", mass: 1250, power: 250000, grip: 1.12, rearGrip: 1.1, frontWeight: 0.52, steer: 0.56, handbrake: 1.1, drag: 0.9 },

@@ -21,6 +21,7 @@
  * submitted time.
  */
 
+import { poseOn } from "./terrain";
 import { locate, type Track } from "./track";
 
 /** Simulation tick. Physics runs SUBSTEPS integrations per tick. */
@@ -71,6 +72,10 @@ export const NO_INPUT: Input = { throttle: 0, brake: 0, steer: 0, handbrake: 0, 
 export interface CarState {
   x: number;
   z: number;
+  /** Height of the road or ground under the car, and how the car sits on it. */
+  y: number;
+  pitch: number;
+  roll: number;
   /** Heading in radians; 0 faces +x, increasing turns right. */
   heading: number;
   /** Velocity in the car's frame: forward and to the right, m/s. */
@@ -188,10 +193,12 @@ export function speedAt(gear: Gear, rpm: number): number {
 export function spawn(track: Track): CarState {
   const p = track.samples[0];
   const t = track.tangents[0];
+  const heading = Math.atan2(t.z, t.x);
   return {
     x: p.x,
     z: p.z,
-    heading: Math.atan2(t.z, t.x),
+    ...poseOn(track, p.x, p.z, heading, 0),
+    heading,
     u: 0,
     v: 0,
     r: 0,
@@ -355,14 +362,17 @@ function integrate(s: CarState, input: Input, spec: CarSpec, dt: number): CarSta
   }
   engine = Math.min(engine, MAX_RPM / RPM);
 
-  const roll = (0.015 + (s.offRoad ? 0.11 : 0)) * m * G * Math.tanh(s.u / 1.5);
+  const rolling = (0.015 + (s.offRoad ? 0.11 : 0)) * m * G * Math.tanh(s.u / 1.5);
   const aero = spec.drag * s.u * Math.abs(s.u);
   const cos = Math.cos(steer);
   const sin = Math.sin(steer);
-  const others = fxF * cos - fyF * sin - roll - aero;
+  // Gravity along the slope: uphill slows the car, a camber pushes it sideways.
+  const slopeX = m * G * Math.sin(s.pitch);
+  const slopeY = m * G * Math.sin(s.roll);
+  const others = fxF * cos - fyF * sin - rolling - aero - slopeX;
 
   const fx = fxR + others;
-  const fy = fyR + fyF * cos + fxF * sin;
+  const fy = fyR + fyF * cos + fxF * sin - slopeY;
   const mz = a * (fyF * cos + fxF * sin) - b * fyR;
 
   const ax = fx / m;
@@ -397,6 +407,9 @@ function integrate(s: CarState, input: Input, spec: CarSpec, dt: number): CarSta
   return {
     x,
     z,
+    y: s.y,
+    pitch: s.pitch,
+    roll: s.roll,
     heading,
     u,
     v,
@@ -429,5 +442,6 @@ export function stepCar(s: CarState, input: Input, spec: CarSpec, track: Track):
   const dt = STEP / SUBSTEPS;
   for (let i = 0; i < SUBSTEPS; i++) next = integrate(next, input, spec, dt);
   const hit = locate(track, next.x, next.z, next.trackIndex);
-  return { ...next, trackIndex: hit.index, offRoad: Math.abs(hit.offset) > track.halfWidth };
+  const pose = poseOn(track, next.x, next.z, next.heading, hit.index);
+  return { ...next, ...pose, trackIndex: hit.index, offRoad: Math.abs(hit.offset) > track.halfWidth };
 }

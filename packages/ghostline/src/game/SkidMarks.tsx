@@ -7,7 +7,7 @@ const HALF_WIDTH = 0.13;
 
 export interface SkidMarksHandle {
   /** Lays a segment of rubber from a to b, darker the harder the tyre slid. */
-  add(ax: number, az: number, bx: number, bz: number, strength: number): void;
+  add(ax: number, ay: number, az: number, bx: number, by: number, bz: number, strength: number): void;
 }
 
 export const SkidMarks = forwardRef<SkidMarksHandle>(function SkidMarks(_, ref) {
@@ -25,7 +25,7 @@ export const SkidMarks = forwardRef<SkidMarksHandle>(function SkidMarks(_, ref) 
   useImperativeHandle(
     ref,
     () => ({
-      add(ax, az, bx, bz, strength) {
+      add(ax, ay, az, bx, by, bz, strength) {
         const dx = bx - ax;
         const dz = bz - az;
         const len = Math.hypot(dx, dz);
@@ -35,11 +35,12 @@ export const SkidMarks = forwardRef<SkidMarksHandle>(function SkidMarks(_, ref) 
         const pos = geometry.getAttribute("position") as THREE.BufferAttribute;
         const col = geometry.getAttribute("color") as THREE.BufferAttribute;
         const i = cursor.next * 4;
-        const y = 0.015;
-        pos.setXYZ(i, ax + nx, y, az + nz);
-        pos.setXYZ(i + 1, ax - nx, y, az - nz);
-        pos.setXYZ(i + 2, bx + nx, y, bz + nz);
-        pos.setXYZ(i + 3, bx - nx, y, bz - nz);
+        // Just above the tarmac, which sits a few centimetres over the road height.
+        const lift = 0.04;
+        pos.setXYZ(i, ax + nx, ay + lift, az + nz);
+        pos.setXYZ(i + 1, ax - nx, ay + lift, az - nz);
+        pos.setXYZ(i + 2, bx + nx, by + lift, bz + nz);
+        pos.setXYZ(i + 3, bx - nx, by + lift, bz - nz);
         // Blend from asphalt grey to near-black rubber.
         const shade = 0.16 - 0.12 * Math.min(1, strength);
         for (let k = 0; k < 4; k++) col.setXYZ(i + k, shade, shade, shade * 0.95);

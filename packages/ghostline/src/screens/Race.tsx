@@ -9,10 +9,11 @@ import { createMotion, updateMotion } from "../game/suspension";
 import { attachKeyboard, readInput } from "../game/input";
 import { LapClock, formatDelta, formatLap, ghostPose, ghostTimeAt, type Ghost } from "../game/lap";
 import { CarModel } from "../game/CarModel";
-import { Ground, Scenery, StudioEnvironment, TrackMesh } from "../game/World";
+import { StudioEnvironment, TrackMesh } from "../game/World";
+import { HAZE, Horizon, Scenery, SUN_DIR, Terrain, Water } from "../game/Landscape";
+import { poseOn, surfaceAt } from "../game/terrain";
 import { defaultBuild } from "../data/customization";
 import { drivenSpec, selectedGhost, track, useGame } from "../state/game";
-import { PAPER } from "../theme";
 import { Shifter } from "./Shifter";
 import { TrackLine } from "./TrackLine";
 import { gearName } from "../game/shifter";
@@ -80,10 +81,12 @@ const FRONT_AXLE = 1.36;
 const HALF_TRACK = 0.82;
 
 /** World position of a wheel given in the car's frame (x forward, z right). */
-function wheelAt(c: CarState, lx: number, lz: number): [number, number] {
+function wheelOnRoad(c: CarState, lx: number, lz: number): [number, number, number] {
   const cos = Math.cos(c.heading);
   const sin = Math.sin(c.heading);
-  return [c.x + cos * lx - sin * lz, c.z + sin * lx + cos * lz];
+  const x = c.x + cos * lx - sin * lz;
+  const z = c.z + sin * lx + cos * lz;
+  return [x, surfaceAt(track, x, z, c.trackIndex, 16).y, z];
 }
 
 const WHEELS: [number, number][] = [
@@ -107,8 +110,10 @@ function Sim({ ghost, audio }: { ghost: Ghost; audio: CarAudio | null }) {
     wall: 0,
     frame: 0,
     reported: false,
-    wheels: WHEELS.map(() => [0, 0] as [number, number]),
+    wheels: WHEELS.map(() => [0, 0, 0] as [number, number, number]),
     camYaw: 0,
+    camY: 0,
+    ghostHint: 0,
   });
   const marks = useRef<SkidMarksHandle>(null);
   const motion = useMemo(createMotion, []);
@@ -119,22 +124,23 @@ function Sim({ ghost, audio }: { ghost: Ghost; audio: CarAudio | null }) {
   useEffect(() => {
     useHud.setState(INITIAL_HUD);
     const c = sim.current.car;
-    camera.position.set(c.x - Math.cos(c.heading) * 11, 4.5, c.z - Math.sin(c.heading) * 11);
+    camera.position.set(c.x - Math.cos(c.heading) * 11, c.y + 4.5, c.z - Math.sin(c.heading) * 11);
     camPos.copy(camera.position);
     sim.current.camYaw = c.heading;
-    sim.current.wheels = WHEELS.map(([lx, lz]) => wheelAt(c, lx, lz));
+    sim.current.camY = c.y;
+    sim.current.wheels = WHEELS.map(([lx, lz]) => wheelOnRoad(c, lx, lz));
   }, [camera, camPos]);
 
   /** Lays rubber behind each wheel that is sliding this tick. */
   const layRubber = (s: typeof sim.current) => {
     const c = s.car;
     WHEELS.forEach(([lx, lz], i) => {
-      const [x, z] = wheelAt(c, lx, lz);
-      const [px, pz] = s.wheels[i];
+      const [x, y, z] = wheelOnRoad(c, lx, lz);
+      const [px, py, pz] = s.wheels[i];
       const front = lx > 0;
       const strength = front ? (c.skid > 0.6 && !c.wheelspin ? c.skid : 0) : c.skid;
-      if (strength > 0.25 && !c.offRoad) marks.current?.add(px, pz, x, z, strength);
-      s.wheels[i] = [x, z];
+      if (strength > 0.25 && !c.offRoad) marks.current?.add(px, py, pz, x, y, z, strength);
+      s.wheels[i] = [x, y, z];
     });
   };
 
@@ -164,12 +170,15 @@ function Sim({ ghost, audio }: { ghost: Ghost; audio: CarAudio | null }) {
 
     const car = s.car;
     updateMotion(motion, car, dt);
-    carRef.current?.position.set(car.x, 0, car.z);
-    carRef.current?.rotation.set(0, -car.heading, 0);
+    carRef.current?.position.set(car.x, car.y, car.z);
+    carRef.current?.rotation.set(-car.roll, -car.heading, car.pitch, "YZX");
 
     const gp = ghostPose(ghost, s.clock.time);
-    ghostRef.current?.position.set(gp.x, 0, gp.z);
-    ghostRef.current?.rotation.set(0, -gp.heading, 0);
+    const gs = surfaceAt(track, gp.x, gp.z, s.ghostHint, s.ghostHint ? 60 : track.samples.length);
+    s.ghostHint = gs.index;
+    const gPose = poseOn(track, gp.x, gp.z, gp.heading, gs.index);
+    ghostRef.current?.position.set(gp.x, gPose.y, gp.z);
+    ghostRef.current?.rotation.set(-gPose.roll, -gp.heading, gPose.pitch, "YZX");
     if (ghostRef.current) ghostRef.current.visible = s.wall >= COUNTDOWN;
 
     // Chase camera: locked behind the car, leaning towards where it slides.
@@ -178,11 +187,13 @@ function Sim({ ghost, audio }: { ghost: Ghost; audio: CarAudio | null }) {
     let dy = chaseYaw - s.camYaw;
     dy = Math.atan2(Math.sin(dy), Math.cos(dy));
     s.camYaw += dy * (1 - Math.exp(-4 * dt));
+    // Height follows the road softly, so crests and dips read without jolts.
+    s.camY += (car.y - s.camY) * (1 - Math.exp(-5 * dt));
     const dist = CAM_DISTANCE + spd * 0.05;
     const flat = Math.cos(CAM_PITCH) * dist;
-    camPos.set(car.x - Math.cos(s.camYaw) * flat, 1.3 + Math.sin(CAM_PITCH) * dist + spd * 0.015, car.z - Math.sin(s.camYaw) * flat);
+    camPos.set(car.x - Math.cos(s.camYaw) * flat, s.camY + 1.3 + Math.sin(CAM_PITCH) * dist + spd * 0.015, car.z - Math.sin(s.camYaw) * flat);
     camera.position.lerp(camPos, 1 - Math.exp(-7 * dt));
-    lookAt.set(car.x + Math.cos(car.heading) * 2, 1.1, car.z + Math.sin(car.heading) * 2);
+    lookAt.set(car.x + Math.cos(car.heading) * 2, s.camY + 1.1, car.z + Math.sin(car.heading) * 2);
     camera.lookAt(lookAt);
 
     audio?.update(car.stalled ? 0 : car.rpm, car.throttle, car.skid, car.grinding);
@@ -345,13 +356,15 @@ export function Race() {
 
   return (
     <div className="race">
-      <Canvas key={runId} camera={{ fov: 62, near: 0.5, far: 2500 }} dpr={[1, 2]}>
-        <color attach="background" args={[PAPER]} />
-        <fog attach="fog" args={[PAPER, 120, 900]} />
-        <hemisphereLight args={["#ffffff", "#B9B2A3", 1.6]} />
-        <directionalLight position={[200, 300, 100]} intensity={1.6} />
+      <Canvas key={runId} camera={{ fov: 62, near: 0.5, far: 4500 }} dpr={[1, 2]}>
+        <color attach="background" args={[HAZE]} />
+        <fog attach="fog" args={[HAZE, 260, 2600]} />
+        <hemisphereLight args={["#EEF0EC", "#6E6246", 0.75]} />
+        <directionalLight position={SUN_DIR.clone().multiplyScalar(500).toArray()} intensity={1.45} color="#FFF0D8" />
         <StudioEnvironment />
-        <Ground />
+        <Horizon />
+        <Terrain track={track} />
+        <Water track={track} />
         <TrackMesh track={track} />
         <Scenery track={track} />
         <Sim ghost={ghost} audio={audio} />
